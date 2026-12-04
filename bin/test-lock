@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./bin/build
+mkdir -p build/runtime-lock
+cd build/runtime-lock
+qmake6 ../../tests/runtime-lock.pro
+make -j"${JOBS:-2}"
+./omonkey-runtime-lock

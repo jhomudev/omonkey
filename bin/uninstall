@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+plugin="$config/omarchy/plugins/local.omonkey"
+if [[ ! -f "$plugin/.omonkey-install" ]]; then
+  echo "No managed Omonkey installation found." >&2
+  exit 1
+fi
+python3 tools/shortcut.py uninstall
+omarchy plugin disable local.omonkey
+systemctl --user disable --now omonkey.service
+rm -f "$HOME/.local/bin/omonkey" "$config/systemd/user/omonkey.service"
+rm -f "$plugin/"{manifest.json,Panel.qml,Model.js,LICENSE,THIRD_PARTY_NOTICES.md,.omonkey-install}
+rm -f "$plugin/i18n/"{en.json,es.json}
+rmdir "$plugin/i18n" "$plugin"
+systemctl --user daemon-reload
+echo "Omonkey removed. Downloaded sounds and preferences were preserved."

@@ -1,0 +1,26 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="catalog.json">catalog.json</file>
+    <file alias="tools/import-pack.py">../tools/import-pack.py</file>
+    <file alias="sounds/eg-crystal-purple.wav">../build/sounds/eg-crystal-purple.wav</file>
+    <file alias="sounds/eg-crystal-purple.json">../assets/mechvibes/eg-crystal-purple/config.json</file>
+    <file alias="sounds/eg-oreo.wav">../build/sounds/eg-oreo.wav</file>
+    <file alias="sounds/eg-oreo.json">../assets/mechvibes/eg-oreo/config.json</file>
+    <file alias="sounds/cherrymx-blue-abs.wav">../build/sounds/cherrymx-blue-abs.wav</file>
+    <file alias="sounds/cherrymx-blue-abs.json">../assets/mechvibes/cherrymx-blue-abs/config.json</file>
+    <file alias="sounds/cherrymx-black-abs.wav">../build/sounds/cherrymx-black-abs.wav</file>
+    <file alias="sounds/cherrymx-black-abs.json">../assets/mechvibes/cherrymx-black-abs/config.json</file>
+    <file alias="sounds/cherrymx-black-pbt.wav">../build/sounds/cherrymx-black-pbt.wav</file>
+    <file alias="sounds/cherrymx-black-pbt.json">../assets/mechvibes/cherrymx-black-pbt/config.json</file>
+    <file alias="sounds/cherrymx-blue-pbt.wav">../build/sounds/cherrymx-blue-pbt.wav</file>
+    <file alias="sounds/cherrymx-blue-pbt.json">../assets/mechvibes/cherrymx-blue-pbt/config.json</file>
+    <file alias="sounds/cherrymx-brown-abs.wav">../build/sounds/cherrymx-brown-abs.wav</file>
+    <file alias="sounds/cherrymx-brown-abs.json">../assets/mechvibes/cherrymx-brown-abs/config.json</file>
+    <file alias="sounds/cherrymx-brown-pbt.wav">../build/sounds/cherrymx-brown-pbt.wav</file>
+    <file alias="sounds/cherrymx-brown-pbt.json">../assets/mechvibes/cherrymx-brown-pbt/config.json</file>
+    <file alias="sounds/cherrymx-red-abs.wav">../build/sounds/cherrymx-red-abs.wav</file>
+    <file alias="sounds/cherrymx-red-abs.json">../assets/mechvibes/cherrymx-red-abs/config.json</file>
+    <file alias="sounds/topre-purple-hybrid-pbt.wav">../build/sounds/topre-purple-hybrid-pbt.wav</file>
+    <file alias="sounds/topre-purple-hybrid-pbt.json">../assets/mechvibes/topre-purple-hybrid-pbt/config.json</file>
+  </qresource>
+</RCC>

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+hyprctl -j locked | python3 -c 'import json,sys; state=json.load(sys.stdin); sys.exit(0 if state.get("locked") is False else "Unlock the screen before installing Omonkey.")'
+./bin/build
+omarchy plugin validate .
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+plugin="$config/omarchy/plugins/local.omonkey"
+# Refuse to overwrite someone else's plugin or binary.
+if [[ -e "$HOME/.local/bin/omonkey" && ! -f "$plugin/.omonkey-install" ]]; then
+  echo "An unmanaged omonkey binary already exists; move it before installing." >&2
+  exit 1
+fi
+if [[ -d "$plugin" && -n "$(ls -A "$plugin")" && ! -f "$plugin/.omonkey-install" ]]; then
+  echo "An unmanaged local.omonkey plugin already exists; move it before installing." >&2
+  exit 1
+fi
+mkdir -p "$plugin/i18n" "$HOME/.local/bin" "$config/systemd/user"
+if [[ -f "$config/omarchy/shell.json" ]]; then
+  cp -p "$config/omarchy/shell.json" "$config/omarchy/shell.json.omonkey-$(date +%Y%m%d%H%M%S).bak"
+fi
+systemctl --user stop omonkey.service 2>/dev/null || true
+install -m755 build/omonkey "$HOME/.local/bin/omonkey"
+install -m644 manifest.json Model.js "$plugin/"
+install -m644 i18n/*.json "$plugin/i18n/"
+install -m644 LICENSE THIRD_PARTY_NOTICES.md "$plugin/"
+install -m644 systemd/omonkey.service "$config/systemd/user/"
+touch "$plugin/.omonkey-install"
+# Write the entry point last to avoid loading a half-installed plugin.
+install -m644 Panel.qml "$plugin/"
+systemctl --user daemon-reload
+systemctl --user enable --now omonkey.service
+omarchy-shell shell rescanPlugins
+omarchy plugin enable local.omonkey
+# Omarchy 4.5 can retain cached QML after a plugin rescan.
+omarchy restart shell
+python3 tools/shortcut.py install
+echo "Omonkey installed. Open its keyboard icon in the bar. First use starts off; existing preferences are preserved."

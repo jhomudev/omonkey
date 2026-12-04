@@ -1,0 +1,213 @@
+# Omonkey
+
+![Omonkey's sound picker inside the Omarchy bar](preview.png)
+
+Keyboard sounds for Omarchy: choose a sound, download another, and switch
+feedback on or off. A native QML bar panel controls a small C++ daemon.
+
+## Install
+
+Requires Omarchy's Quickshell plugin API (tested on **4.5.0-3**), a working
+PipeWire-Pulse or PulseAudio server, and readable keyboard input devices.
+
+Build dependencies: `base-devel`, `qt6-base`, `libevdev`, `libpulse`, `wayland`,
+`python`, and `ffmpeg`. Tests additionally require `nodejs`.
+Building and installing need no network access: the original recordings are vendored.
+
+**Manual setup required:** Omarchy's standard plugin-add command installs only
+the plugin source; it does not build the daemon or install its user service.
+Clone this repository outside `~/.config/omarchy/plugins/` and use the installer:
+
+```sh
+git clone https://github.com/jhomudev/omonkey-plugin.git
+cd omonkey-plugin
+./bin/test
+./bin/install
+```
+
+Review `bin/install` before running it. Running the installer explicitly opts in
+to the user-local service, bar widget, and managed shortcut described below.
+The original `local.omonkey` ID is retained for existing installations.
+
+Installation is user-local and requires no root access. It builds the binary,
+installs/enables `omonkey.service`, and adds `local.omonkey` to the bar.
+The installer backs up `shell.json` before enabling the widget.
+Installation requires an unlocked session. It restarts the shell to ensure
+updated QML is not served from its component cache.
+It also adds one managed shortcut block to `~/.config/hypr/bindings.lua`,
+backing up the file, checking all effective bindings (including physical
+keycode bindings and other submaps), and validating the resulting configuration.
+No existing shortcut is replaced. Uninstall removes only Omonkey's block.
+
+Open the keyboard icon in the bar and enable the switch. Capture is **off on
+first use**; later changes to the switch and sound selection are remembered.
+
+## Use
+
+Ten authentic packs from Mechvibes' default collection are included and work offline:
+
+- EG Crystal Purple and EG Oreo.
+- Cherry MX Black, Blue, and Brown, each with ABS and PBT keycaps.
+- Cherry MX Red / ABS and Topre Purple Hybrid / PBT.
+
+EG Oreo is selected on first use. These are the upstream recordings and key timings,
+not synthesized approximations.
+
+For community packs:
+
+1. Click the **stack-plus icon** next to **Your sounds** (tooltip: **Find sounds on Mechvibes**) to open
+   [Mechvibes sound packs](https://mechvibes.com/sound-packs) in your browser.
+2. Download a pack, then return to Omonkey and click **Import Mechvibes pack…**.
+3. Choose its ZIP, or an extracted pack's `config.json`, then select the new sound
+   under **Your sounds**. Importing does not change your current selection or volume.
+
+Bundled audio and metadata come from a pinned Mechvibes commit. The build checks
+their SHA-256 hashes and converts the original OGG recordings to mono 48 kHz PCM.
+The binary embeds the audio and original key mappings; nothing is downloaded on
+first use. Attribution and license: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Each physical key selects its own preloaded press and release segments. Mechvibes packs
+use the original per-key recording timings, including letters, Space,
+Enter, Backspace, modifiers, navigation, function keys, and the numeric keypad.
+Keys absent from a pack fall back to its A-key press/release samples. The mapping follows
+physical keyboard position, not the active layout's typed character.
+
+**Upgrading older installations:** included Mechvibes packs now use the bundled
+full press/release recordings instead of old downloaded copies. Existing files
+and imported packs are not deleted. The retired synthesized presets are removed;
+if one was selected, Omonkey falls back to EG Oreo, preserving volume and activation.
+An existing Mechvibes or imported selection is retained.
+
+Local import supports compatible Mechvibes packs; unsupported or malformed packs
+are rejected without replacing existing sounds. No code from a pack is executed.
+
+The volume slider affects only Omonkey and is remembered across restarts.
+100% uses the amplified playback level; 0% silences feedback without
+changing the enable switch or the system's volume. Drag and release to apply,
+use the mouse wheel, or focus the slider and use arrow keys (5% steps),
+Home (0%), and End (100%).
+
+Quiet key samples are boosted automatically when a pack loads, up to 8×
+(about +18 dB). Each key's press/release pair shares one gain to preserve its
+balance. A soft-knee limiter controls overlapping peaks without lookahead or
+extra buffering. Source audio files and system volume are not changed.
+
+| Control | Action |
+|---|---|
+| Click the bar icon | Open / close the sound panel |
+| Middle-click the icon | Toggle keyboard feedback |
+| Super+Ctrl+Alt+K (preferred, if free) | Toggle feedback without opening the panel |
+| Tab / Shift+Tab | Move between panel controls |
+| Space / Enter | Activate a focused control |
+| Escape | Close the panel |
+
+The installer prints the selected shortcut. If the preferred combination is
+occupied, it checks alternatives; if none are free it stops instead of
+overwriting an existing binding. Reinstalling preserves the managed binding
+unless a new conflict is detected.
+
+### Pause on screen lock
+
+Omonkey observes Hyprland's `hyprland-lock-notify-v1` Wayland protocol.
+Locking immediately stops capture and closes its audio stream without changing
+your saved enable preference. Unlocking resumes only when that preference is on.
+Preview is also blocked while locked. An unavailable/disconnected lock monitor
+fails closed: capture stays paused until a known unlocked state is established.
+Lock detection uses no subprocess polling, lock-screen hooks, or logind hint assumptions.
+
+### CLI
+
+```sh
+~/.local/bin/omonkey status
+~/.local/bin/omonkey on
+~/.local/bin/omonkey off
+~/.local/bin/omonkey select eg-oreo
+~/.local/bin/omonkey preview
+~/.local/bin/omonkey volume 50
+~/.local/bin/omonkey import ~/Downloads/keyboard-pack.zip
+```
+
+Control commands return JSON (also accepting `--json`) and exit 0 on success
+or 1 on failure. Import with a path waits for conversion; the panel's file chooser
+imports asynchronously. Inspect `busy` and `error` with `status`.
+`ready` means the audio stream has connected, not measured latency.
+
+## Privacy and permissions
+
+Global sound feedback reads Linux evdev keyboard events while the session is
+unlocked, including password fields in applications. It cannot identify
+sensitive fields. The lock-screen pause does not protect password fields in
+an unlocked application: **switch Omonkey off when sensitive input matters.**
+
+The daemon never records or transmits keystrokes or decodes typed text. It ignores
+mouse buttons, auto-repeat, and orphan releases after enabling or input
+resynchronization. A small in-memory held-key mask pairs presses and releases
+per keyboard; it is discarded when capture stops. With feedback off, it closes
+all keyboard descriptors; preview does not open them. Built-in sounds and local
+imports do not need the network. The stack-plus button opens the Mechvibes website in your browser.
+
+Do not run the daemon as root. If keyboard access is denied, grant access
+only after understanding that membership in Linux's `input` group gives
+applications broad input-device access. This installation does not change
+group membership, udev rules, or system permissions.
+
+Preferences and sounds live under `${XDG_DATA_HOME:-~/.local/share}/omonkey`.
+The control socket is user-only under `$XDG_RUNTIME_DIR`.
+
+## Architecture and performance
+
+```text
+Omarchy / Quickshell QML panel → CLI → user-only Unix socket → C++ daemon
+                                                              ├─ libevdev → press
+                                                              └─ PCM mixer → libpulse → PipeWire / PulseAudio
+```
+
+Qt Core/Network/DBus handles state, downloads, and the file chooser; there is no Qt Multimedia,
+Electron, browser runtime, per-key IPC, file read, or subprocess. Evdev
+readiness wakes the Qt event loop. The physical key code selects a segment
+in a preloaded mono 48 kHz PCM bank, mixed into a persistent audio stream
+with at most eight simultaneous voices.
+Excess voices are dropped instead of producing delayed feedback.
+
+The stream requests a **10 ms buffering target**, not a latency guarantee.
+The server, output device, Bluetooth, scheduling, and hardware affect actual
+latency; acoustic end-to-end latency has not been measured. Disabling
+feedback disconnects the audio stream as well as keyboard capture.
+
+The QML panel inherits Omarchy's theme and motion and ships English/Spanish
+catalogs using Omarchy's live translation API. It polls status only while
+open; CLI changes are reflected when it is next opened.
+
+## Verify and troubleshoot
+
+```sh
+./bin/test                     # Unit, mixer, UI model, IPC, manifest checks
+python3 tests/bundled.py       # Source hashes and exact PCM comparison for all ten packs
+python3 tests/shortcut.py      # Conflict/ownership/removal regression checks
+./bin/test-lock                # Optional: real capture/audio against a mock lock server
+systemctl --user status omonkey
+journalctl --user -u omonkey
+omarchy-shell local.omonkey open
+```
+
+Restart after changing audio servers or recovering from output errors:
+`systemctl --user restart omonkey`. Preferences persist across restarts.
+Use `./bin/install` after source changes to update the installed copy.
+Tests exercise lock/unlock/start-locked/disconnect events against a real
+Wayland protocol fixture, without locking the user's screen.
+
+## Remove
+
+```sh
+./bin/uninstall
+```
+
+This removes the plugin, binary, and service, while preserving downloaded
+sounds and preferences. Third-party audio attribution and license:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+Omonkey is licensed under the [MIT License](LICENSE).
+Bundled recordings, icons, and the Wayland protocol retain their upstream notices;
+see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

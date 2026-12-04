@@ -1,0 +1,538 @@
+#include "../src/engine.h"
+#include "../src/keymap.h"
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <QtEndian>
+#include <linux/input.h>
+#include "lockserver.h"
+
+class OmonkeyTests : public QObject {
+    Q_OBJECT
+private slots:
+    void lockWireProtocol() {
+        QTemporaryDir temporary;
+        WaylandTestEnvironment environment(temporary.path().toUtf8());
+        LockServer server(false);
+        SessionLock session;
+        QCOMPARE(session.state(), SessionLock::Unknown);
+        QTRY_COMPARE(session.state(), SessionLock::Unlocked);
+        server.send('L');
+        QTRY_COMPARE(session.state(), SessionLock::Locked);
+        server.send('U');
+        QTRY_COMPARE(session.state(), SessionLock::Unlocked);
+        server.send('D');
+        QTRY_COMPARE(session.state(), SessionLock::Unknown);
+    }
+    void startupWhileLocked() {
+        QTemporaryDir temporary;
+        WaylandTestEnvironment environment(temporary.path().toUtf8());
+        LockServer server(true);
+        SessionLock session;
+        QTRY_COMPARE(session.state(), SessionLock::Locked);
+    }
+    void removedNotifierStaysPaused() {
+        QTemporaryDir temporary;
+        WaylandTestEnvironment environment(temporary.path().toUtf8());
+        LockServer server(true);
+        SessionLock session;
+        QTRY_COMPARE(session.state(), SessionLock::Locked);
+        int unsafeUnlocks = 0;
+        connect(&session, &SessionLock::changed, this, [&] {
+            if (session.state() == SessionLock::Unlocked) ++unsafeUnlocks;
+        });
+        server.send('R');
+        QTRY_COMPARE(session.state(), SessionLock::Unknown);
+        QCOMPARE(unsafeUnlocks, 0);
+    }
+    void pausedPreferenceAndPreview() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Locked);
+        {
+            Engine engine(temporary.path(), nullptr, &session);
+            auto state = engine.command({"on"});
+            QVERIFY(state["enabled"].toBool());
+            QVERIFY(state["paused"].toBool());
+            QVERIFY(!state["captureActive"].toBool());
+            QCOMPARE(state["keyboards"].toInt(), 0);
+            QVERIFY(!engine.command({"preview"})["ok"].toBool());
+            QVERIFY(!engine.status()["ready"].toBool());
+            QVERIFY(engine.command({"select", "cherrymx-blue-abs"})["ok"].toBool());
+            QVERIFY(!engine.status()["ready"].toBool());
+        }
+        Engine restored(temporary.path(), nullptr, &session);
+        QVERIFY(restored.status()["enabled"].toBool());
+        QVERIFY(restored.status()["paused"].toBool());
+        QVERIFY(restored.command({"off"})["ok"].toBool());
+        session.setState(SessionLock::Unlocked);
+        QVERIFY(!restored.status()["enabled"].toBool());
+        QVERIFY(!restored.status()["captureActive"].toBool());
+    }
+    void unknownLockStateFailsClosed() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        Engine engine(temporary.path(), nullptr, &session);
+        auto state = engine.command({"on"});
+        QVERIFY(state["enabled"].toBool());
+        QVERIFY(state["paused"].toBool());
+        QVERIFY(!state["ok"].toBool());
+        QVERIFY(!state["captureActive"].toBool());
+        QCOMPARE(state["keyboards"].toInt(), 0);
+        QVERIFY(!engine.command({"preview"})["ok"].toBool());
+    }
+    void identifiers() {
+        QVERIFY(Packs::validId("eg-crystal-purple"));
+        QVERIFY(Packs::validId("soft"));
+        for (const auto &bad : {"", "../soft", "/tmp/click", "foo/bar", "foo\n",
+                                "<img src=x>", "UPPER", "a;b", "a b"})
+            QVERIFY2(!Packs::validId(bad), bad);
+        QVERIFY(!Packs::validId(QString(65, 'a')));
+    }
+    void onlyPhysicalPresses() {
+        QVERIFY(Keyboard::isPress(EV_KEY, KEY_A, 1));
+        QVERIFY(Keyboard::isPress(EV_KEY, KEY_ENTER, 1));
+        QVERIFY(!Keyboard::isPress(EV_KEY, KEY_A, 0));
+        QVERIFY(!Keyboard::isPress(EV_KEY, KEY_A, 2));
+        QVERIFY(!Keyboard::isPress(EV_KEY, BTN_LEFT, 1));
+        QVERIFY(!Keyboard::isPress(EV_SYN, KEY_A, 1));
+        QVERIFY(!Keyboard::isPress(EV_KEY, KEY_RESERVED, 1));
+    }
+    void catalog() {
+        QTemporaryDir temporary;
+        Packs packs(temporary.path());
+        QCOMPARE(packs.list().size(), 10);
+        QCOMPARE(packs.path("../escape"), QString());
+        QCOMPARE(packs.path("not-in-catalog"), QString());
+        for (const auto &id : {"eg-crystal-purple", "eg-oreo", "cherrymx-blue-abs",
+                               "cherrymx-black-abs", "cherrymx-black-pbt", "cherrymx-blue-pbt",
+                               "cherrymx-brown-abs", "cherrymx-brown-pbt", "cherrymx-red-abs",
+                               "topre-purple-hybrid-pbt"}) {
+            QFile file(packs.path(id));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.read(4), QByteArray("RIFF"));
+            file.seek(0);
+            QVERIFY(!Mixer::decode(file.readAll()).isEmpty());
+        }
+        QVERIFY(!packs.install("../../escape").isEmpty());
+        QVERIFY(!packs.busy());
+    }
+    void keySegmentsAndFallback() {
+        Mixer mixer;
+        const QJsonObject mapping = QJsonDocument::fromJson(
+            R"({"30":[0,2],"57":[2,1],"28":[3,2]})").object();
+        QVERIFY(mixer.reset({1000, 2000, 3000, -4000, -5000}, mapping));
+        qint16 output[4]{};
+        QVERIFY(mixer.play(KEY_A));
+        mixer.render(output, 4);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(1000));
+        QCOMPARE(qFromLittleEndian(output[1]), qint16(2000));
+        QCOMPARE(output[2], qint16(0));
+        QVERIFY(mixer.play(KEY_SPACE));
+        mixer.render(output, 4);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(3000));
+        QCOMPARE(output[1], qint16(0));
+        QVERIFY(mixer.play(KEY_ENTER));
+        QVERIFY(mixer.play(KEY_A));
+        mixer.render(output, 4);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(-3000));
+        QCOMPARE(qFromLittleEndian(output[1]), qint16(-3000));
+        QCOMPARE(output[2], qint16(0));
+        QVERIFY(mixer.play(999));
+        mixer.render(output, 4);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(1000));
+    }
+    void releaseTransitions() {
+        std::bitset<256> held;
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 0, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 1, held), 1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 1, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 2, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 0, held), 0);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_A, 0, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, BTN_LEFT, 1, held), -1);
+        QCOMPARE(Keyboard::transition(EV_SYN, KEY_A, 1, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_RESERVED, 1, held), -1);
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_SPACE, 1, held), 1);
+        held.reset();
+        QCOMPARE(Keyboard::transition(EV_KEY, KEY_SPACE, 0, held), -1);
+    }
+    void releaseSegments() {
+        Mixer mixer;
+        QVERIFY(mixer.reset({100, 200, -300, -400},
+            QJsonDocument::fromJson(R"({"30":[0,2,2,2]})").object()));
+        qint16 output[3]{};
+        QVERIFY(mixer.play(KEY_A));
+        mixer.render(output, 3);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(100));
+        QVERIFY(mixer.play(KEY_A, true));
+        mixer.render(output, 3);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(-300));
+        QCOMPARE(qFromLittleEndian(output[1]), qint16(-400));
+        QCOMPARE(output[2], qint16(0));
+        QVERIFY(mixer.play(255, true));
+        mixer.render(output, 3);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(-300));
+        QVERIFY(mixer.play(KEY_A));
+        QVERIFY(mixer.play(KEY_A, true));
+        mixer.render(output, 3);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(-200));
+        QVERIFY(mixer.reset({100, 200}, QJsonDocument::fromJson(R"({"30":[0,2]})").object()));
+        QVERIFY(!mixer.play(KEY_A, true));
+        QVERIFY(mixer.play(KEY_A));
+    }
+    void rejectsInvalidSegments() {
+        for (const auto &json : {R"({"30":[-1,1]})", R"({"30":[0,0]})",
+                                R"({"30":[4,2]})", R"({"256":[0,1]})",
+                                R"({"x":[0,1]})", R"({"30":[0,0.5]})",
+                                R"({"30":[0,1,2]})", R"({"30":[0,999999999999]})",
+                                R"({"30":[0,1,-1,1]})", R"({"30":[0,1,3,2]})",
+                                R"({"30":[0,1,1,0]})"}) {
+            Mixer mixer;
+            QVERIFY2(!mixer.reset({1, 2, 3, 4}, QJsonDocument::fromJson(json).object()), json);
+            QVERIFY(!mixer.play());
+        }
+        Mixer mixer;
+        QVERIFY(!mixer.reset(QVector<qint16>(96000)));
+    }
+    void physicalCodeTable() {
+        const auto codes = Keymap::codes();
+        QCOMPARE(codes["KeyA"].toInt(), int(KEY_A));
+        QCOMPARE(codes["Space"].toInt(), int(KEY_SPACE));
+        QCOMPARE(codes["Escape"].toInt(), int(KEY_ESC));
+        QCOMPARE(codes["NumpadEnter"].toInt(), int(KEY_KPENTER));
+    }
+    void importedPackDiscovery() {
+        QTemporaryDir temporary;
+        const auto id = QString("custom-") + QString(24, 'a');
+        const auto folder = temporary.filePath(id);
+        QVERIFY(QDir().mkpath(folder));
+        QFile source(":/sounds/eg-oreo.wav");
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        QFile wav(folder + "/sound.wav");
+        QVERIFY(wav.open(QIODevice::WriteOnly));
+        QCOMPARE(wav.write(source.readAll()), source.size());
+        wav.close();
+        QFile keys(folder + "/keys.json");
+        QVERIFY(keys.open(QIODevice::WriteOnly));
+        keys.write(R"({"30":[0,2],"31":[2,2]})");
+        keys.close();
+        QFile metadata(folder + "/pack.json");
+        QVERIFY(metadata.open(QIODevice::WriteOnly));
+        metadata.write(R"({"id":"custom-aaaaaaaaaaaaaaaaaaaaaaaa","name":"  Imported <b>pack</b>  "})");
+        metadata.close();
+
+        Packs packs(temporary.path());
+        QCOMPARE(packs.path(id), folder + "/sound.wav");
+        QVERIFY(packs.perKey(id));
+        QVERIFY(packs.imported(id));
+        QCOMPARE(packs.mapping(id)["30"].toArray().size(), 2);
+        QVERIFY(!packs.hasReleases(id));
+        bool found = false;
+        for (const auto &row : packs.list()) {
+            const auto object = row.toObject();
+            if (object["id"].toString() != id) continue;
+            found = true;
+            QVERIFY(object["installed"].toBool());
+            QVERIFY(object["imported"].toBool());
+            QCOMPARE(object["name"].toString(), QString("Imported <b>pack</b>"));
+        }
+        QVERIFY(found);
+        // A custom directory missing its metadata is not selectable.
+        QVERIFY(QDir().mkpath(temporary.filePath("custom-bbbbbbbbbbbbbbbbbbbbbbbb")));
+        Packs incomplete(temporary.path());
+        QVERIFY(incomplete.path("custom-bbbbbbbbbbbbbbbbbbbbbbbb").isEmpty());
+    }
+    void physicalKeyMapping() {
+        const auto keys = Keymap::fromMechvibes(R"({"definitions":{
+            "KeyA":{"timing":[[1,3],[3,5]]},
+            "KeyS":{"timing":[[4,6]]},
+            "Space":{"timing":[[6,8]]},
+            "Enter":{"timing":[[8,10]]},
+            "ShiftRight":{"timing":[[10,12]]},
+            "NumpadEnter":{"timing":[[12,14]]},
+            "F11":{"timing":[[14,16]]}
+        }})");
+        QCOMPARE(keys[QString::number(KEY_A)].toArray()[0].toInt(), 48);
+        QCOMPARE(keys[QString::number(KEY_A)].toArray()[1].toInt(), 96);
+        QCOMPARE(keys[QString::number(KEY_A)].toArray()[2].toInt(), 144);
+        QCOMPARE(keys[QString::number(KEY_A)].toArray()[3].toInt(), 96);
+        QCOMPARE(keys[QString::number(KEY_S)].toArray()[0].toInt(), 192);
+        QVERIFY(keys.contains(QString::number(KEY_SPACE)));
+        QVERIFY(keys.contains(QString::number(KEY_ENTER)));
+        QVERIFY(keys.contains(QString::number(KEY_RIGHTSHIFT)));
+        QVERIFY(keys.contains(QString::number(KEY_KPENTER)));
+        QVERIFY(keys.contains(QString::number(KEY_F11)));
+        for (const auto &bad : {"{}", R"({"definitions":{"Unknown":{"timing":[[0,1]]}}})",
+                                R"({"definitions":{"KeyA":{"timing":[[-1,1]]}}})",
+                                R"({"definitions":{"KeyA":{"timing":[[1,1]]}}})",
+                                R"({"definitions":{"KeyA":{"timing":[[0,120001]]}}})",
+                                R"({"definitions":{"KeyA":{"timing":[[0,1],[-1,2]]}}})"})
+            QVERIFY(Keymap::fromMechvibes(bad).isEmpty());
+    }
+    void builtinKeysDiffer() {
+        QTemporaryDir temporary;
+        Packs packs(temporary.path());
+        QList<QVector<qint16>> presses;
+        for (const auto &value : packs.list()) {
+            const auto pack = value.toObject();
+            if (!pack["builtin"].toBool()) continue;
+            QVERIFY(pack["installed"].toBool());
+            const auto id = pack["id"].toString();
+            QFile wav(packs.path(id));
+            QVERIFY(wav.open(QIODevice::ReadOnly));
+            Mixer mixer;
+            QVERIFY(mixer.reset(Mixer::decode(wav.readAll()), packs.mapping(id)));
+            QVector<qint16> a(48000), s(48000), space(48000);
+            QVERIFY(mixer.play(KEY_A));
+            mixer.render(a.data(), size_t(a.size()));
+            QVERIFY(!presses.contains(a));
+            presses.append(a);
+            QVERIFY(mixer.play(KEY_S));
+            mixer.render(s.data(), size_t(s.size()));
+            QVERIFY(mixer.play(KEY_SPACE));
+            mixer.render(space.data(), size_t(space.size()));
+            QVERIFY(a != s);
+            QVERIFY(a != space);
+            QVector<qint16> release(48000);
+            QVERIFY(mixer.play(KEY_A, true));
+            mixer.render(release.data(), size_t(release.size()));
+            QVERIFY(a != release);
+            QVERIFY(packs.perKey(id));
+            QVERIFY(packs.hasReleases(id));
+        }
+        QCOMPARE(presses.size(), 10);
+    }
+    void bundledPackSelectionPersists() {
+        QTemporaryDir temporary;
+        {
+            Engine engine(temporary.path());
+            for (const auto &value : engine.status()["packs"].toArray()) {
+                const auto pack = value.toObject();
+                if (!pack["builtin"].toBool()) continue;
+                const auto id = pack["id"].toString();
+                const auto result = engine.command({"select", id});
+                QVERIFY(result["ok"].toBool());
+                QCOMPARE(result["selected"].toString(), id);
+                QVERIFY(!result["captureActive"].toBool());
+            }
+        }
+        Engine restored(temporary.path());
+        QCOMPARE(restored.status()["selected"].toString(), QString("topre-purple-hybrid-pbt"));
+    }
+    void bundledPackSupersedesLegacyWithoutDeletingIt() {
+        QTemporaryDir temporary;
+        const auto name = temporary.filePath("eg-oreo.wav");
+        QFile legacy(name);
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        legacy.write("legacy");
+        legacy.close();
+        Packs packs(temporary.path());
+        QCOMPARE(packs.path("eg-oreo"), QString(":/sounds/eg-oreo.wav"));
+        QVERIFY(packs.perKey("eg-oreo"));
+        QVERIFY(packs.hasReleases("eg-oreo"));
+        QVERIFY(packs.install("eg-oreo").isEmpty());
+        QVERIFY(!packs.busy());
+        QVERIFY(legacy.open(QIODevice::ReadOnly));
+        QCOMPARE(legacy.readAll(), QByteArray("legacy"));
+        for (const auto &row : packs.list()) {
+            if (row.toObject()["id"] == "eg-oreo") {
+                QVERIFY(row.toObject()["installed"].toBool());
+                QVERIFY(row.toObject()["builtin"].toBool());
+                QVERIFY(!row.toObject()["upgradeAvailable"].toBool());
+            }
+        }
+    }
+    void boundedMixer() {
+        Mixer mixer;
+        mixer.reset({10000, 10000});
+        for (int i = 0; i < 8; ++i) QVERIFY(mixer.play());
+        QVERIFY(!mixer.play());
+        qint16 output[3]{};
+        mixer.render(output, 3);
+        QVERIFY(qFromLittleEndian(output[0]) > 28000);
+        QVERIFY(qFromLittleEndian(output[0]) < 32767);
+        QCOMPARE(output[0], output[1]);
+        QCOMPARE(output[2], qint16(0));
+        QVERIFY(mixer.play());
+        mixer.render(output, 3);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(10000));
+        QCOMPARE(output[2], qint16(0));
+        mixer.reset({-20000});
+        QVERIFY(mixer.play());
+        QVERIFY(mixer.play());
+        mixer.render(output, 1);
+        QVERIFY(qFromLittleEndian(output[0]) < -28000);
+        QVERIFY(qFromLittleEndian(output[0]) > -32768);
+    }
+    void amplifiesQuietPairs() {
+        Mixer mixer;
+        const auto mapping = QJsonDocument::fromJson(R"({"30":[0,2,2,2]})").object();
+        QVERIFY(mixer.reset({1000, -2000, 500, -1000}, mapping));
+        mixer.amplify();
+        qint16 output[2]{};
+        QVERIFY(mixer.play(KEY_A));
+        mixer.render(output, 2);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(8000));
+        QCOMPARE(qFromLittleEndian(output[1]), qint16(-16000));
+        QVERIFY(mixer.play(KEY_A, true));
+        mixer.render(output, 2);
+        QCOMPARE(qFromLittleEndian(output[0]), qint16(4000));
+        QCOMPARE(qFromLittleEndian(output[1]), qint16(-8000));
+        QCOMPARE(mixer.keys[KEY_A].gain, mixer.releases[KEY_A].gain);
+        mixer.volume = 0;
+        QVERIFY(mixer.play(KEY_A));
+        mixer.render(output, 2);
+        QCOMPARE(output[0], qint16(0));
+        QCOMPARE(output[1], qint16(0));
+    }
+    void amplificationTargetAndSilence() {
+        Mixer mixer;
+        QVERIFY(mixer.reset({5000}));
+        mixer.amplify();
+        QVERIFY(mixer.play());
+        qint16 output{};
+        mixer.render(&output, 1);
+        QVERIFY(std::abs(int(qFromLittleEndian(output)) - 24576) <= 1);
+        QVERIFY(mixer.reset({0}));
+        mixer.amplify();
+        QVERIFY(mixer.play());
+        mixer.render(&output, 1);
+        QCOMPARE(output, qint16(0));
+        QCOMPARE(mixer.fallback.gain, 1.0f);
+        QVERIFY(mixer.reset({32767}));
+        mixer.amplify();
+        QCOMPARE(mixer.fallback.gain, 1.0f);
+        for (int i = 0; i < 8; ++i) QVERIFY(mixer.play());
+        mixer.render(&output, 1);
+        QVERIFY(qFromLittleEndian(output) > 28000);
+        QVERIFY(qFromLittleEndian(output) < 32767);
+    }
+    void rejectsMalformedAudio() {
+        QVERIFY(Mixer::decode({}).isEmpty());
+        QVERIFY(Mixer::decode(QByteArray(200000, 'x')).isEmpty());
+        QFile file(":/sounds/eg-oreo.wav");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto wav = file.readAll();
+        QVERIFY(Mixer::decode(wav.left(43)).isEmpty());
+        wav[22] = 2;
+        QVERIFY(Mixer::decode(wav).isEmpty());
+        wav[22] = 1;
+        wav[40] = char(0xff);
+        wav[41] = char(0xff);
+        wav[42] = char(0xff);
+        wav[43] = char(0x7f);
+        QVERIFY(Mixer::decode(wav).isEmpty());
+    }
+    void mixerVolume() {
+        Mixer mixer;
+        qint16 output{};
+        for (int percent : {0, 25, 50, 100}) {
+            mixer.reset({10000});
+            mixer.volume = percent;
+            QVERIFY(mixer.play());
+            mixer.render(&output, 1);
+            QCOMPARE(qFromLittleEndian(output), qint16(10000 * percent / 100));
+        }
+        mixer.reset({-10000});
+        mixer.volume = 50;
+        QVERIFY(mixer.play());
+        mixer.render(&output, 1);
+        QCOMPARE(qFromLittleEndian(output), qint16(-5000));
+    }
+    void volumePersistsAndValidates() {
+        QTemporaryDir temporary;
+        {
+            Engine engine(temporary.path());
+            QCOMPARE(engine.status()["volume"].toInt(), 100);
+            QVERIFY(engine.command({"volume", "42"})["ok"].toBool());
+            for (const auto &invalid : {"-1", "101", "0.5", "NaN", "", "9999999999999999"}) {
+                QVERIFY(!engine.command({"volume", invalid})["ok"].toBool());
+                QCOMPARE(engine.status()["volume"].toInt(), 42);
+            }
+            QVERIFY(engine.command({"volume", "0"})["ok"].toBool());
+            QCOMPARE(engine.status()["volume"].toInt(), 0);
+        }
+        Engine restored(temporary.path());
+        QCOMPARE(restored.status()["volume"].toInt(), 0);
+        QVERIFY(!restored.status()["enabled"].toBool());
+    }
+    void invalidSavedVolume() {
+        for (const auto &json : {"{\"volume\":-1}", "{\"volume\":101}",
+                                "{\"volume\":\"50\"}", "{\"volume\":0.5}", "{}"}) {
+            QTemporaryDir temporary;
+            QFile file(temporary.filePath("state.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(json);
+            file.close();
+            Engine engine(temporary.path());
+            QCOMPARE(engine.status()["volume"].toInt(), 100);
+        }
+    }
+    void initiallyDisabled() {
+        QTemporaryDir temporary;
+        Engine engine(temporary.path());
+        const auto state = engine.status();
+        QVERIFY(state["ok"].toBool());
+        QVERIFY(!state["enabled"].toBool());
+        QVERIFY(!state["ready"].toBool());
+        QCOMPARE(state["keyboards"].toInt(), 0);
+        QCOMPARE(state["selected"].toString(), QString("eg-oreo"));
+    }
+    void selectionPersists() {
+        QTemporaryDir temporary;
+        {
+            Engine engine(temporary.path());
+            QVERIFY(engine.command({"select", "cherrymx-blue-abs"})["ok"].toBool());
+            QVERIFY(!engine.command({"select", "../escape"})["ok"].toBool());
+            QCOMPARE(engine.status()["selected"].toString(), QString("cherrymx-blue-abs"));
+            QVERIFY(engine.command({"off"})["ok"].toBool());
+        }
+        Engine restored(temporary.path());
+        QCOMPARE(restored.status()["selected"].toString(), QString("cherrymx-blue-abs"));
+        QVERIFY(!restored.status()["enabled"].toBool());
+        QVERIFY(!restored.command({"toggle", "extra"})["ok"].toBool());
+    }
+    void invalidSavedState() {
+        QTemporaryDir temporary;
+        QFile file(temporary.filePath("state.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"selected\":\"../../escape\",\"enabled\":false}");
+        file.close();
+        Engine engine(temporary.path());
+        QCOMPARE(engine.status()["selected"].toString(), QString("eg-oreo"));
+        QVERIFY(!engine.status()["enabled"].toBool());
+    }
+    void retiredSynthSelectionFallsBack() {
+        for (const auto &id : {"soft", "click", "thock", "pop", "clack", "tap",
+                               "snap", "marble", "bamboo", "typewriter"}) {
+            QTemporaryDir temporary;
+            QFile file(temporary.filePath("state.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(QJsonObject{{"selected", id}, {"enabled", false},
+                                                {"volume", 37}}).toJson());
+            file.close();
+            Engine engine(temporary.path());
+            const auto state = engine.status();
+            QVERIFY(state["ok"].toBool());
+            QCOMPARE(state["selected"].toString(), QString("eg-oreo"));
+            QCOMPARE(state["volume"].toInt(), 37);
+            QVERIFY(!state["enabled"].toBool());
+        }
+    }
+    void saveFailureVisible() {
+        QTemporaryDir temporary;
+        QFile file(temporary.filePath("not-a-directory"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        Engine engine(file.fileName());
+        auto state = engine.command({"select", "cherrymx-blue-abs"});
+        QVERIFY(!state["ok"].toBool());
+        QVERIFY(!state["error"].toString().isEmpty());
+        QVERIFY(!engine.command({"status"})["ok"].toBool());
+    }
+};
+
+QTEST_GUILESS_MAIN(OmonkeyTests)
+#include "tests.moc"

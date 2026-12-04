@@ -1,0 +1,14 @@
+QT = core network dbus
+CONFIG += console c++17 link_pkgconfig
+CONFIG -= app_bundle
+PKGCONFIG += libevdev libpulse wayland-client
+TARGET = omonkey
+SOURCES += src/main.cpp src/engine.cpp src/keyboard.cpp src/packs.cpp src/audio.cpp src/portal.cpp
+HEADERS += src/engine.h src/keyboard.h src/packs.h src/audio.h src/portal.h
+SOURCES += src/keymap.cpp
+HEADERS += src/keymap.h
+SOURCES += src/sessionlock.cpp $$PWD/build/lock-notify-protocol.c
+HEADERS += src/sessionlock.h $$PWD/build/lock-notify-client.h
+INCLUDEPATH += $$PWD/build
+RESOURCES += src/resources.qrc
+QMAKE_CXXFLAGS += -Wall -Wextra

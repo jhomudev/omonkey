@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+python3 tools/prepare-sounds.py
+wayland-scanner client-header protocols/hyprland-lock-notify-v1.xml build/lock-notify-client.h
+wayland-scanner server-header protocols/hyprland-lock-notify-v1.xml build/lock-notify-server.h
+wayland-scanner private-code protocols/hyprland-lock-notify-v1.xml build/lock-notify-protocol.c
+cd build
+qmake6 ../omonkey.pro
+make -j"${JOBS:-2}"

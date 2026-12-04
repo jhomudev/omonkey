@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./bin/build
+mkdir -p build/tests
+(
+  cd build/tests
+  qmake6 ../../tests/tests.pro
+  make -j"${JOBS:-2}"
+  QT_QPA_PLATFORM=offscreen ./omonkey-tests
+)
+node tests/model.js
+python3 tests/bundled.py
+python3 tests/integration.py
+python3 tests/download.py
+python3 tests/import.py
+python3 tests/shortcut.py
+omarchy plugin validate .

@@ -1,0 +1,13 @@
+QT = core network dbus testlib
+CONFIG += console c++17 testcase link_pkgconfig
+CONFIG -= app_bundle
+PKGCONFIG += libevdev libpulse wayland-client wayland-server
+TARGET = omonkey-tests
+SOURCES += tests.cpp ../src/engine.cpp ../src/keyboard.cpp ../src/packs.cpp ../src/audio.cpp ../src/portal.cpp
+HEADERS += ../src/engine.h ../src/keyboard.h ../src/packs.h ../src/audio.h ../src/portal.h
+RESOURCES += ../src/resources.qrc
+SOURCES += ../src/keymap.cpp
+HEADERS += ../src/keymap.h
+SOURCES += ../src/sessionlock.cpp $$PWD/../build/lock-notify-protocol.c
+HEADERS += ../src/sessionlock.h $$PWD/../build/lock-notify-client.h
+INCLUDEPATH += $$PWD/../build

@@ -1,0 +1,34 @@
+.pragma library
+
+function accentInk(r, g, b) {
+  var channels = [r, g, b].map(function(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  })
+  var luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  return luminance > 0.179 ? "#000000" : "#ffffff"
+}
+
+function parse(text) {
+  try {
+    var value = JSON.parse(text)
+    if (!value || typeof value.enabled !== "boolean" || !Array.isArray(value.packs))
+      return null
+    return value
+  } catch (_) { return null }
+}
+
+// Omarchy-owned controls can contain AutoText labels; escape at that boundary.
+function plainLabel(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+function installed(state) {
+  return (state.packs || []).filter(function(pack) { return pack.installed === true })
+    .map(function(pack) { return { value: pack.id, label: plainLabel(pack.name) } })
+}
+
+function available(state) {
+  return (state.packs || []).filter(function(pack) {
+    return pack.installed === false || pack.upgradeAvailable === true
+  })
+}

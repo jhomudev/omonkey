@@ -1,0 +1,72 @@
+[
+  {
+    "id": "eg-crystal-purple",
+    "name": "EG Crystal Purple",
+    "file": "purple.ogg",
+    "sha256": "8f5da33383bcbc610fb510e04571c65d07ef6bd214d82fbc39738ee1810b5d84",
+    "configSha256": "92f3c08d939f2cf02885027e7e5ccbb35ae7b6feb11d0fbe5d2fb13fc97dd2ba"
+  },
+  {
+    "id": "eg-oreo",
+    "name": "EG Oreo",
+    "file": "oreo.ogg",
+    "sha256": "6e40d3e8acaf32b0b19b777fb628c0f563a7d29dc4b6b652c1dadff31c828a98",
+    "configSha256": "0cee46ce3a72573818f19b78b4b71974871b1df744bad4e098371d4dbb626e05"
+  },
+  {
+    "id": "cherrymx-blue-abs",
+    "name": "Cherry MX Blue · ABS",
+    "file": "sound.ogg",
+    "sha256": "8cf6f7dc90f869b5544c4ec8d1fdb8d975c057d9383020920b03cf46323b1ca1",
+    "configSha256": "580553597e762beec8d0ed0b7b3792cdf095379f6f2ba276043a2e90fce685e8"
+  },
+  {
+    "id": "cherrymx-black-abs",
+    "name": "Cherry MX Black · ABS",
+    "file": "sound.ogg",
+    "sha256": "8c23cf05846e7126c3d3b7cde161395dcbabc084493458716bffbdf491ed14ab",
+    "configSha256": "4298bcc70c192e0cf1ed7fcae6f44d162ff3b7cd4a1b527b4764c80402328f41"
+  },
+  {
+    "id": "cherrymx-black-pbt",
+    "name": "Cherry MX Black · PBT",
+    "file": "sound.ogg",
+    "sha256": "29f3ce7f6b700db7076831ceb2ef8b616652538195690707763563b4a8805b37",
+    "configSha256": "2a1af240f42f542b90604e6f77cecb0d56ea8a8d480f4696f882ec55eaa56a2d"
+  },
+  {
+    "id": "cherrymx-blue-pbt",
+    "name": "Cherry MX Blue · PBT",
+    "file": "sound.ogg",
+    "sha256": "68d46de5a091e4d6daf468327c87e3e75494e645dacc8d55418d5151aaf84349",
+    "configSha256": "8f06f895bc2ee4c3c620589c3f198c212fcf7a1da870d6e235e77752cf44f1d2"
+  },
+  {
+    "id": "cherrymx-brown-abs",
+    "name": "Cherry MX Brown · ABS",
+    "file": "sound.ogg",
+    "sha256": "1a77001c5741aff8102c967ba7b8f42d40771506f185174ff40d0de78a265385",
+    "configSha256": "41385c5d6d635cf42c73b81c1257452eb63cb29d610e4f1035946dcfe912129b"
+  },
+  {
+    "id": "cherrymx-brown-pbt",
+    "name": "Cherry MX Brown · PBT",
+    "file": "sound.ogg",
+    "sha256": "10390a4325fe218b005c509cac28c90bdd21c16bfcc303fe57d51d2588efd047",
+    "configSha256": "9b5014751f85cb40ac3effa57a8d5d05227d7d86bb4d5696a7792e82a95a95d2"
+  },
+  {
+    "id": "cherrymx-red-abs",
+    "name": "Cherry MX Red · ABS",
+    "file": "sound.ogg",
+    "sha256": "330f91fc14f5a5232594f17058f02603ea67226fafd362fcf94e90463dbdcb40",
+    "configSha256": "d5fbd9b5a38961fbc68d11cb9724eda971b051a9e291cdec4983391c24648df1"
+  },
+  {
+    "id": "topre-purple-hybrid-pbt",
+    "name": "Topre Purple Hybrid · PBT",
+    "file": "sound.ogg",
+    "sha256": "af073650844bced0050df018bf872b16307a1143c8f356be5ea75340e6dc0298",
+    "configSha256": "6de7ff110010b0b62807d96e778352386c514be5f5749acbd05e27b54837a90a"
+  }
+]
