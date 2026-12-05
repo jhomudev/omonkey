@@ -7,8 +7,11 @@ feedback on or off. A native QML bar panel controls a small C++ daemon.
 
 ## Install
 
-Requires Omarchy's Quickshell plugin API (tested on **4.5.0-3**), a working
-PipeWire-Pulse or PulseAudio server, and readable keyboard input devices.
+Requires Omarchy's Quickshell plugin API, a working PipeWire-Pulse or PulseAudio
+server, and readable keyboard input devices. Current automated checks and bar
+rendering were verified on **4.6.0-1 / Qt 6.12.1**; the initial release was tested
+on **4.5.0-3**. Popup interaction and RTL coverage remain limited; see
+[QML validation and its limits](docs/QML-WARNINGS.md).
 
 Build dependencies: `base-devel`, `qt6-base`, `libevdev`, `libpulse`, `wayland`,
 `python`, and `ffmpeg`. Tests additionally require `nodejs`.
