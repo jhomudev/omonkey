@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import unicodedata
@@ -24,6 +25,18 @@ MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 MAX_PCM = 16 * 1024 * 1024
 MAX_BANK = 120 * 48000 * 2
+MAX_ENTRIES = 1024
+MAX_ZIP_DIRECTORY = 8 * 1024 * 1024
+# safe_relative allows 512 characters; UTF-8 uses at most 4 bytes per character.
+MAX_NAME_BYTES = 2048
+# Stored and DEFLATE decoders use a fixed 32 KiB window. Other ZIP methods let
+# the archive header choose decoder buffers (for example the LZMA dictionary),
+# so untrusted packs may only use these two.
+ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+CENTRAL_HEADER = struct.Struct("<4sHHHHHHIIIHHHHHII")
+END_RECORD = struct.Struct("<4sHHHHIIH")
+ZIP64_END_RECORD = struct.Struct("<4sQHHIIQQQQ")
+ZIP64_LOCATOR = struct.Struct("<4sIQI")
 FORMATS = {".wav": "wav", ".ogg": "ogg", ".mp3": "mp3", ".flac": "flac"}
 
 
@@ -85,43 +98,145 @@ def asset(root, name):
     return resolved
 
 
-def unpack(source, destination):
-    if source.stat().st_size > MAX_ARCHIVE:
-        raise ValueError("ZIP exceeds 64 MiB")
-    total = 0
-    seen = set()
-    with zipfile.ZipFile(source) as archive:
-        entries = archive.infolist()
-        if len(entries) > 1024:
+def _read_at(handle, offset, size):
+    handle.seek(offset)
+    data = handle.read(size)
+    if len(data) != size:
+        raise ValueError("Invalid ZIP archive")
+    return data
+
+
+def check_zip_directory(handle):
+    """Bound the central directory before ZipFile builds its entry list.
+
+    ZipFile allocates a ZipInfo per record and loops over the declared
+    directory size, not the declared entry count, so an archive that lies
+    about its count still expands fully in memory. Walk the records here,
+    keeping none of them, and reject as soon as the count, directory size,
+    or a name exceeds its limit. Only then is ZipFile given a directory
+    already known to hold at most MAX_ENTRIES entries.
+    """
+    size = os.fstat(handle.fileno()).st_size
+    if size < END_RECORD.size:
+        raise ValueError("Invalid ZIP archive")
+    tail_start = max(size - 65535 - END_RECORD.size, 0)
+    handle.seek(tail_start)
+    tail = handle.read(65535 + END_RECORD.size)
+    start = tail.rfind(b"PK\x05\x06")
+    if start < 0 or start + END_RECORD.size > len(tail):
+        raise ValueError("Invalid ZIP archive")
+    fields = END_RECORD.unpack(tail[start:start + END_RECORD.size])
+    _, disk, cd_disk, entries_disk, entries, directory_size, directory_offset, _ = fields
+    end_location = tail_start + start
+    locator = None
+    if end_location >= ZIP64_LOCATOR.size:
+        locator = _read_at(handle, end_location - ZIP64_LOCATOR.size, ZIP64_LOCATOR.size)
+    if locator is not None and locator[:4] == b"PK\x06\x07":
+        _, locator_disk, record_offset, disks = ZIP64_LOCATOR.unpack(locator)
+        if locator_disk or disks > 1:
+            raise ValueError("Multi-disk ZIP archives are not allowed")
+        candidate = end_location - ZIP64_LOCATOR.size - ZIP64_END_RECORD.size
+        if candidate < 0 or record_offset > candidate:
+            raise ValueError("Invalid ZIP archive")
+        record = _read_at(handle, record_offset, ZIP64_END_RECORD.size)
+        extra = candidate - record_offset
+        record_position = record_offset
+        if not record.startswith(b"PK\x06\x06") and record_offset != candidate:
+            # Prepended data shifted the record next to the locator.
+            record = _read_at(handle, candidate, ZIP64_END_RECORD.size)
+            extra = 0
+            record_position = candidate
+        if not record.startswith(b"PK\x06\x06"):
+            raise ValueError("Invalid ZIP archive")
+        values = ZIP64_END_RECORD.unpack(record)
+        record_size, disk, cd_disk = values[1], values[4], values[5]
+        entries_disk, entries, directory_size = values[6], values[7], values[8]
+        if values[9] + directory_size != record_offset or \
+                record_size + 12 != ZIP64_END_RECORD.size + extra:
+            raise ValueError("Invalid ZIP archive")
+        if disk or cd_disk or entries_disk != entries:
+            raise ValueError("Multi-disk ZIP archives are not allowed")
+        directory_end = record_position
+        directory_start = record_position - directory_size
+    else:
+        if disk or cd_disk or entries_disk != entries:
+            raise ValueError("Multi-disk ZIP archives are not allowed")
+        directory_end = end_location
+        # directory_offset may omit prepended data; the directory still
+        # ends where the end record begins.
+        directory_start = directory_offset + (end_location - directory_size - directory_offset)
+    if entries > MAX_ENTRIES:
+        raise ValueError("Too many ZIP entries")
+    if directory_size > MAX_ZIP_DIRECTORY:
+        raise ValueError("ZIP central directory exceeds 8 MiB")
+    if directory_start < 0 or directory_start + directory_size != directory_end:
+        raise ValueError("Invalid ZIP archive")
+    count = 0
+    position = directory_start
+    remaining = directory_size
+    while remaining:
+        if remaining < CENTRAL_HEADER.size:
+            raise ValueError("Invalid ZIP central directory")
+        record = CENTRAL_HEADER.unpack(_read_at(handle, position, CENTRAL_HEADER.size))
+        if record[0] != b"PK\x01\x02":
+            raise ValueError("Invalid ZIP central directory")
+        if record[13]:
+            raise ValueError("Multi-disk ZIP archives are not allowed")
+        if record[10] > MAX_NAME_BYTES:
+            raise ValueError("Invalid pack file path")
+        record_size = CENTRAL_HEADER.size + record[10] + record[11] + record[12]
+        if record_size > remaining:
+            raise ValueError("Invalid ZIP central directory")
+        count += 1
+        if count > MAX_ENTRIES:
             raise ValueError("Too many ZIP entries")
-        for entry in entries:
-            relative = safe_relative(entry.filename)
-            if relative.parts[0] == "__MACOSX" or relative.name == ".DS_Store":
-                continue
-            name = str(relative)
-            kind = stat.S_IFMT(entry.external_attr >> 16)
-            if name in seen or entry.flag_bits & 1:
-                raise ValueError("Duplicate paths or encrypted ZIP entries are not allowed")
-            seen.add(name)
-            if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
-                raise ValueError("ZIP links and special files are not allowed")
-            if entry.is_dir():
-                destination.joinpath(*relative.parts).mkdir(parents=True, exist_ok=True)
-                continue
-            if kind == stat.S_IFDIR or entry.file_size > MAX_FILE:
-                raise ValueError("Invalid or oversized ZIP entry")
-            total += entry.file_size
-            if total > MAX_TOTAL:
-                raise ValueError("Expanded ZIP exceeds 128 MiB")
-            target = destination.joinpath(*relative.parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            count = 0
-            with archive.open(entry) as src, target.open("xb") as out:
-                while chunk := src.read(65536):
-                    count += len(chunk)
-                    if count > entry.file_size or count > MAX_FILE:
-                        raise ValueError("ZIP entry exceeds its declared size")
-                    out.write(chunk)
+        position += record_size
+        remaining -= record_size
+    if count != entries:
+        raise ValueError("Invalid ZIP central directory")
+
+
+def unpack(source, destination):
+    with source.open("rb") as handle:
+        if os.fstat(handle.fileno()).st_size > MAX_ARCHIVE:
+            raise ValueError("ZIP exceeds 64 MiB")
+        check_zip_directory(handle)
+        total = 0
+        seen = set()
+        with zipfile.ZipFile(handle) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ENTRIES:
+                raise ValueError("Too many ZIP entries")
+            for entry in entries:
+                relative = safe_relative(entry.filename)
+                if relative.parts[0] == "__MACOSX" or relative.name == ".DS_Store":
+                    continue
+                name = str(relative)
+                kind = stat.S_IFMT(entry.external_attr >> 16)
+                if name in seen or entry.flag_bits & 1:
+                    raise ValueError("Duplicate paths or encrypted ZIP entries are not allowed")
+                seen.add(name)
+                if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+                    raise ValueError("ZIP links and special files are not allowed")
+                if entry.is_dir():
+                    destination.joinpath(*relative.parts).mkdir(parents=True, exist_ok=True)
+                    continue
+                if entry.compress_type not in ZIP_METHODS:
+                    raise ValueError("Unsupported ZIP compression method")
+                if kind == stat.S_IFDIR or entry.file_size > MAX_FILE:
+                    raise ValueError("Invalid or oversized ZIP entry")
+                total += entry.file_size
+                if total > MAX_TOTAL:
+                    raise ValueError("Expanded ZIP exceeds 128 MiB")
+                target = destination.joinpath(*relative.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                count = 0
+                with archive.open(entry) as src, target.open("xb") as out:
+                    while chunk := src.read(65536):
+                        count += len(chunk)
+                        if count > entry.file_size or count > MAX_FILE:
+                            raise ValueError("ZIP entry exceeds its declared size")
+                        out.write(chunk)
         configs = [p for p in destination.rglob("*") if p.name.lower() == "config.json" and p.is_file()]
         if len(configs) != 1:
             raise ValueError("ZIP must contain exactly one config.json")

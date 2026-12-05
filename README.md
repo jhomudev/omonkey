@@ -80,6 +80,8 @@ An existing Mechvibes or imported selection is retained.
 
 Local import supports compatible Mechvibes packs; unsupported or malformed packs
 are rejected without replacing existing sounds. No code from a pack is executed.
+ZIP packs must use stored or DEFLATE compression (the defaults in most tools);
+LZMA, BZip2, and Zstandard ZIP entries are rejected.
 
 The volume slider affects only Omonkey and is remembered across restarts.
 100% uses the amplified playback level; 0% silences feedback without
