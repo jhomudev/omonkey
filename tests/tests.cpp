@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QtEndian>
@@ -244,6 +245,36 @@ private slots:
         QVERIFY(QDir().mkpath(temporary.filePath("custom-bbbbbbbbbbbbbbbbbbbbbbbb")));
         Packs incomplete(temporary.path());
         QVERIFY(incomplete.path("custom-bbbbbbbbbbbbbbbbbbbbbbbb").isEmpty());
+    }
+    void identicalImportDoesNotSignalInstallation() {
+        if (QStandardPaths::findExecutable("python3").isEmpty()
+            || QStandardPaths::findExecutable("ffmpeg").isEmpty())
+            QSKIP("Python 3 and ffmpeg are required for local import");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const auto source = temporary.filePath("source");
+        QVERIFY(QDir().mkpath(source));
+        QVERIFY(QFile::copy(":/sounds/eg-oreo.wav", source + "/sound.wav"));
+        QFile config(source + "/config.json");
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        const QByteArray data = R"({"name":"Reimport","audio_file":"sound.wav",
+            "definitions":{"KeyA":{"timing":[[0,10]]}}})";
+        QCOMPARE(config.write(data), data.size());
+        config.close();
+        Packs packs(temporary.filePath("sounds"));
+        QSignalSpy installed(&packs, &Packs::installed);
+        QVERIFY(packs.importLocal(source).isEmpty());
+        QVERIFY(!packs.importLocal(source).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!packs.busy(), 10000);
+        QVERIFY2(packs.error().isEmpty(), qPrintable(packs.error()));
+        QCOMPARE(installed.count(), 1);
+        const auto id = installed.first().first().toString();
+        QVERIFY(packs.imported(id));
+        QVERIFY(packs.importLocal(source).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!packs.busy(), 10000);
+        QVERIFY2(packs.error().isEmpty(), qPrintable(packs.error()));
+        QCOMPARE(installed.count(), 1);
+        QVERIFY(packs.imported(id));
     }
     void physicalKeyMapping() {
         const auto keys = Keymap::fromMechvibes(R"({"definitions":{

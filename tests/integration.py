@@ -84,9 +84,68 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
             base = Path(tmp) / "omonkey" / "sounds" / custom[0]["id"]
             assert (base / "sound.wav").is_file() and (base / "keys.json").is_file()
             assert not list((Path(tmp) / "omonkey" / "sounds").glob(".import-*"))
+            snapshot = {name: (base / name).read_bytes()
+                        for name in ("sound.wav", "keys.json", "pack.json")}
+            marker = base / "keep.txt"
+            marker.write_text("Do not replace the installed folder")
             again = command("import", str(pack))
             assert again["ok"] and again["selected"] == selected
             assert len([row for row in again["packs"] if row.get("imported")]) == 1
+            assert marker.read_text() == "Do not replace the installed folder"
+
+            def conflict():
+                failed = command("import", str(pack), success=False)
+                assert "conflicts with this import" in failed["error"], failed
+                assert not failed["busy"] and not failed["importing"]
+                assert failed["selected"] == selected
+                assert not list(base.parent.glob(".import-*"))
+
+            for name, content in snapshot.items():
+                target = base / name
+                target.unlink()
+                conflict()
+                assert not target.exists()
+                target.write_bytes(b"corrupted")
+                conflict()
+                assert target.read_bytes() == b"corrupted"
+                target.unlink()
+                target.mkdir()
+                conflict()
+                assert target.is_dir()
+                target.rmdir()
+                external = Path(tmp) / ("external-" + name)
+                external.write_bytes(content)
+                target.symlink_to(external)
+                conflict()
+                assert target.is_symlink() and external.read_bytes() == content
+                target.unlink()
+                target.write_bytes(content)
+
+            # Even valid JSON with changed metadata is not an identical copy.
+            metadata = json.loads(snapshot["pack.json"])
+            (base / "pack.json").write_text(json.dumps({**metadata, "name": "Other"}))
+            conflict()
+            assert json.loads((base / "pack.json").read_text())["name"] == "Other"
+            (base / "pack.json").write_bytes(snapshot["pack.json"])
+
+            saved = base.with_name("saved-pack")
+            base.rename(saved)
+            base.write_text("Occupied destination")
+            conflict()
+            assert base.read_text() == "Occupied destination"
+            base.unlink()
+            base.symlink_to(saved, target_is_directory=True)
+            conflict()
+            assert base.is_symlink()
+            base.unlink()
+            base.symlink_to(base.parent / "missing-pack", target_is_directory=True)
+            conflict()
+            assert base.is_symlink() and not base.exists()
+            base.unlink()
+            saved.rename(base)
+            recovered = command("import", str(pack))
+            assert recovered["ok"] and marker.exists()
+            assert all((base / name).read_bytes() == data for name, data in snapshot.items())
         print("Daemon/CLI integration: all checks passed; capture remained off")
     finally:
         daemon.terminate()

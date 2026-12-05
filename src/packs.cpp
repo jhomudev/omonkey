@@ -294,10 +294,27 @@ void Packs::beginImport(const QString &source) {
         }
         wav.close();
         const auto destination = directory + "/" + id;
-        if (QFileInfo::exists(destination)) {
-            // Identical content was already imported; keep the existing copy.
-            finish();
-            emit installed(id);
+        const QFileInfo existing(destination);
+        if (existing.exists() || existing.isSymLink()) {
+            bool identical = existing.isDir() && !existing.isSymLink();
+            for (const auto &name : {"sound.wav", "keys.json", "pack.json"}) {
+                if (!identical) break;
+                const QFileInfo entry(destination + "/" + name);
+                QFile installedFile(entry.filePath());
+                QFile stagedFile(output + "/" + name);
+                identical = entry.isFile() && !entry.isSymLink()
+                    && installedFile.open(QIODevice::ReadOnly)
+                    && stagedFile.open(QIODevice::ReadOnly)
+                    && installedFile.size() == stagedFile.size()
+                    && installedFile.readAll() == stagedFile.readAll()
+                    && installedFile.error() == QFile::NoError
+                    && stagedFile.error() == QFile::NoError;
+            }
+            // Preserve existing data, but never report a damaged copy as installed.
+            finish(identical ? QString() :
+                QString("An existing pack conflicts with this import (%1). "
+                        "Move it out of the sounds directory and try again. "
+                        "No existing files were changed.").arg(id));
             return;
         }
         if (!QDir().rename(output, destination)) {

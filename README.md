@@ -61,6 +61,13 @@ For community packs:
 3. Choose its ZIP, or an extracted pack's `config.json`, then select the new sound
    under **Your sounds**. Importing does not change your current selection or volume.
 
+Reimporting an identical pack keeps the installed copy without restarting its audio.
+If its installed files are missing, changed, or replaced by links, import reports a
+conflict and leaves existing files untouched. Move the conflicting path identified
+by the error out of Omonkey's `sounds` directory, then retry to install a fresh copy.
+Changing the source configuration (including its name or metadata) or referenced
+audio creates a separate pack rather than updating the previous one.
+
 Bundled audio and metadata come from a pinned Mechvibes commit. The build checks
 their SHA-256 hashes and converts the original OGG recordings to mono 48 kHz PCM.
 The binary embeds the audio and original key mappings; nothing is downloaded on
