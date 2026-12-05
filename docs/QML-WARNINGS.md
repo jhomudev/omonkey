@@ -1,0 +1,89 @@
+# Panel.qml lint baseline and residual warnings
+
+`tests/qml-warnings.py` guards the plugin-owned fixes below and counts the
+remaining warnings exactly. Re-run it (it is part of `./bin/test`) after any
+Omarchy or Qt upgrade; a changed count means the classification here must be
+re-evaluated, not suppressed differently.
+
+Evaluated on Omarchy 4.6.0-1 with Qt/qmllint 6.12.1 at release 0.1.1 code
+(HEAD `b7f4a66`). Baseline: 122 warnings.
+
+| Category | Baseline | After fix |
+| --- | ---: | ---: |
+| `unqualified` | 83 | 0 |
+| `missing-property` | 35 | 35 |
+| `block-scope-var-declaration` | 2 | 0 |
+| `property-override` | 1 | 0 |
+| `renamed-type` | 1 | 0 |
+
+## Genuine plugin defects fixed in Panel.qml
+
+- `property var state` shadowed the native `QQuickItem.state`. The daemon
+  snapshot is now `daemonState`; every binding and assignment was updated
+  (`sounding`, status parsing, volume optimistic update, and all content
+  bindings). Qt docs and the Omarchy plugin guide both warn against naming a
+  property after one every item already has.
+- `ShellIpc` is renamed to `Commons.ShellIpc` in the installed `qmldir`;
+  the declaration now uses the qualified name.
+- Keyboard icon canvas loops used block-scope `var`; they now use `let`.
+- The Repeater delegate already declared `required property var modelData`.
+  It now also has `id: packRow`, and its children qualify access as
+  `packRow.modelData.*`, as Qt requires for bound delegates.
+- `pragma ComponentBehavior: Bound` was added. Under `Bound`, nested
+  components bind to their defining file context, so outer IDs (`root`,
+  `strings`, `control`, `panel`) stay valid inside the lazily loaded
+  `KeyboardPanel` content, the bar icon `Component`, and the delegate,
+  without depending on the creating object's private context. This does not
+  forbid outer IDs; it makes their resolution deterministic. No name clashes
+  between outer IDs and inner properties were found in this file.
+
+## Residual: 35 `missing-property` warnings (known static limits)
+
+These warnings are not suppressed and no repo-wide lint disable was added.
+
+- 34 are upstream generic-object tokens: `Commons.Color.popups.*` (16 `text`),
+  `Style.font.*` (8 `family`, 5 `caption`, 2 `body`, 1 `title`, 1 `icon`), and
+  `Style.spacing.controlHeight` (1). At runtime they exist: `Color.qml` defines
+  `popups` as a `QtObject` with `text`/`background`/`border`, and `Style.qml`
+  defines `font` and `spacing` as `QtObject` token groups. qmllint types them
+  as plain `QObject`, so member access looks missing.
+- 1 is `panel.loadedContent.adjustingVolume`. `KeyboardPanel.loadedContent`
+  is typed `Item`; the plugin's lazily loaded content root declares
+  `property bool adjustingVolume: volumeSlider.dragging`, and the timer reads
+  it only behind `panel.loadedContent &&`. Built-in panels use the same
+  `loadedContent.<member>` pattern, and the installed shell's `.qmllint.ini`
+  disables these same categories for its own tree.
+
+## Reproducible lint invocation
+
+Pointing `-I` at the shell directory is wrong: `qs.*` is a virtual module
+namespace, not a physical directory under that path, and produces 244
+spurious warnings. Create an isolated import root instead:
+
+```sh
+LINT_ROOT=$(mktemp -d)
+ln -s /usr/share/omarchy/shell "$LINT_ROOT/qs"   # $OMARCHY_PATH/shell on your system
+/usr/lib/qt6/bin/qmllint -I "$LINT_ROOT" Panel.qml
+```
+
+qmllint exits 0 by default even with warnings, so judge the output, not the
+exit code. Expected output: exactly the 35 `missing-property` warnings above.
+
+## Runtime validation and its limits
+
+- `TMPDIR=/tmp/opencode omarchy agent look plugin . --out preview.png`
+  renders the bar widget (27x26) and reports no plugin QML errors. This only
+  proves bar creation, including the icon `Component`.
+- Lazy popup content was exercised in an isolated Quickshell harness (same
+  agent-look pattern: floating, unfocused window, scratch config) that calls
+  `KeyboardPanel.ensureContent()` without opening the panel. That builds the
+  content tree and evaluates its bindings — including `daemonState`,
+  `Model.available(...)`, and the slider value — without keyboard capture,
+  without opening the real popup, and without running toggle/volume/preview
+  commands. A separate plain-Qt replica (Loader in another file, `Bound`
+  content, required-property delegate) verified outer-ID resolution and
+  delegate `modelData` delivery under both behaviours.
+- Not tested: pointer/keyboard interaction with the popup controls (toggle,
+  slider keys/drag, preview/import/download buttons), RTL mirroring, and the
+  delegate download click with real pack data. Those paths are unchanged
+  except for the renamed property, qualifying, and `Bound` scoping.

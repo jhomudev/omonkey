@@ -15,4 +15,5 @@ python3 tests/integration.py
 python3 tests/download.py
 python3 tests/import.py
 python3 tests/shortcut.py
+python3 tests/qml-warnings.py
 omarchy plugin validate .

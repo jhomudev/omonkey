@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -14,12 +15,12 @@ Panel {
   manageIpc: false
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
-  property var state: ({ enabled: false, ready: false, packs: [], busy: false })
+  property var daemonState: ({ enabled: false, ready: false, packs: [], busy: false })
   property bool connected: false
   property bool pendingToggle: false
   property string failure: ""
   property string browserFailure: ""
-  readonly property bool sounding: connected && state.enabled === true && state.ready === true && !state.paused
+  readonly property bool sounding: connected && daemonState.enabled === true && daemonState.ready === true && !daemonState.paused
   readonly property string executable: Quickshell.env("HOME") + "/.local/bin/omonkey"
 
   component KeyboardMark: Canvas {
@@ -37,15 +38,15 @@ Panel {
       c.lineWidth = 1.6
       c.lineJoin = "round"
       c.strokeRect(2, 5, 20, 14)
-      for (var row = 0; row < 2; row++)
-        for (var col = 0; col < 5; col++)
+      for (let row = 0; row < 2; row++)
+        for (let col = 0; col < 5; col++)
           c.strokeRect(5 + col * 3, 8 + row * 3, 0.6, 0.6)
       c.beginPath(); c.moveTo(7, 16); c.lineTo(17, 16); c.stroke()
     }
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
-  ShellIpc {
+  Commons.ShellIpc {
     target: "local.omonkey"
     function open(): void { root.open() }
     function close(): void { root.close() }
@@ -68,7 +69,7 @@ Panel {
   function changeVolume(value) {
     if (control.running || !root.connected) return
     var percent = Math.max(0, Math.min(100, Math.round(value)))
-    root.state = Object.assign({}, root.state, { volume: percent })
+    root.daemonState = Object.assign({}, root.daemonState, { volume: percent })
     run(["volume", String(percent)])
   }
 
@@ -81,7 +82,7 @@ Panel {
         var parsed = Model.parse(text)
         root.connected = parsed !== null
         if (parsed) {
-          root.state = parsed
+          root.daemonState = parsed
           root.failure = typeof parsed.error === "string" ? parsed.error : ""
         } else root.failure = strings.t("offline")
       }
@@ -174,9 +175,9 @@ Panel {
               Text {
                 Layout.fillWidth: true
                 text: !root.connected ? strings.t("connecting")
-                  : root.state.paused ? strings.t(root.state.pauseReason === "locked" ? "paused" : "lockUnknown")
-                  : root.state.enabled && !root.state.ready ? strings.t("loading")
-                  : strings.t(root.state.enabled ? "on" : "off")
+                  : root.daemonState.paused ? strings.t(root.daemonState.pauseReason === "locked" ? "paused" : "lockUnknown")
+                  : root.daemonState.enabled && !root.daemonState.ready ? strings.t("loading")
+                  : strings.t(root.daemonState.enabled ? "on" : "off")
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: Commons.Color.popups.text
@@ -186,7 +187,7 @@ Panel {
             }
           }
           ToggleSwitch {
-            checked: root.state.enabled === true
+            checked: root.daemonState.enabled === true
             busy: control.running || !root.connected
             activeFocusOnTab: true
             Accessible.role: Accessible.CheckBox
@@ -212,8 +213,8 @@ Panel {
             Layout.fillWidth: true
             label: strings.t("installed")
             rowHeight: moreButton.implicitHeight
-            options: Model.installed(root.state)
-            value: root.state.selected || ""
+            options: Model.installed(root.daemonState)
+            value: root.daemonState.selected || ""
             enabled: root.connected && !control.running
             onChanged: function(value) { root.run(["select", value]) }
             // shortcut: Omarchy 4.5 has no trigger palette API; replace when it exposes one.
@@ -296,7 +297,7 @@ Panel {
           background: Commons.Util.alpha(Commons.Color.accent, 0.10)
           foreground: Commons.Color.popups.text
           verticalPadding: Style.space(10)
-          enabled: root.connected && !root.state.paused && !control.running
+          enabled: root.connected && !root.daemonState.paused && !control.running
           onClicked: root.run(["preview"])
         }
         ColumnLayout {
@@ -329,7 +330,7 @@ Panel {
             maximum: 100
             step: 5
             integer: true
-            value: typeof root.state.volume === "number" ? root.state.volume : 100
+            value: typeof root.daemonState.volume === "number" ? root.daemonState.volume : 100
             enabled: root.connected && !control.running
             activeFocusOnTab: true
             Accessible.role: Accessible.Slider
@@ -362,19 +363,19 @@ Panel {
         }
         Button {
           Layout.fillWidth: true
-          text: strings.t(root.state.importing ? "importing" : "importPack")
+          text: strings.t(root.daemonState.importing ? "importing" : "importPack")
           focusable: true
           foreground: Commons.Color.popups.text
-          enabled: root.connected && !control.running && !root.state.busy
+          enabled: root.connected && !control.running && !root.daemonState.busy
           onClicked: root.run(["import"])
         }
 
         ColumnLayout {
           Layout.fillWidth: true
           spacing: Style.space(6)
-          visible: Model.available(root.state).length > 0
+          visible: Model.available(root.daemonState).length > 0
           Text {
-            text: strings.t(root.state.downloading ? "downloading" : "more")
+            text: strings.t(root.daemonState.downloading ? "downloading" : "more")
             textFormat: Text.PlainText
             color: Commons.Color.popups.text
             font.family: Style.font.family
@@ -382,13 +383,14 @@ Panel {
             font.bold: true
           }
           Repeater {
-            model: Model.available(root.state)
+            model: Model.available(root.daemonState)
             delegate: RowLayout {
+              id: packRow
               required property var modelData
               Layout.fillWidth: true
               Text {
                 Layout.fillWidth: true
-                text: modelData.name
+                text: packRow.modelData.name
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: Commons.Color.popups.text
@@ -396,10 +398,10 @@ Panel {
                 font.pixelSize: Style.font.body
               }
               Button {
-                text: strings.t(modelData.upgradeAvailable ? "upgrade" : "download")
+                text: strings.t(packRow.modelData.upgradeAvailable ? "upgrade" : "download")
                 focusable: true
-                enabled: !root.state.busy && !control.running
-                onClicked: root.run(["download", modelData.id])
+                enabled: !root.daemonState.busy && !control.running
+                onClicked: root.run(["download", packRow.modelData.id])
               }
             }
           }
