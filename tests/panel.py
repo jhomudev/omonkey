@@ -42,6 +42,16 @@ ShellRoot {
   property var popup
   property int step: 0
   property int accessiblePresses: 0
+  function contrast(a, b) {
+    function luminance(c) {
+      var channels = [c.r, c.g, c.b].map(function(v) {
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+      })
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+    }
+    var x = luminance(a), y = luminance(b)
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+  }
   function findNamed(item, name) {
     if (item.objectName === name) return item
     for (var child of (item.children || [])) {
@@ -111,13 +121,28 @@ ShellRoot {
           root.widget.daemonState = Object.assign({}, root.widget.daemonState, { previewReady: true })
           if (root.widget.librarySnapshot !== snapshot) throw new Error("Status poll changed library snapshot")
           var buttonComponent = Qt.createComponent(BUTTON_URL)
-          var probe = buttonComponent.createObject(host, { text: "Probe" })
+          var probe = buttonComponent.createObject(host, { text: "Probe", visible: false })
+          probe.importance = "primary"
+          if (contrast(probe.foreground, probe.background) < 4.5) throw new Error("Primary contrast failed")
+          if (probe.background.toString() !== Commons.Color.accent.toString()) throw new Error("Primary ignores theme accent")
+          probe.hasCursor = true
+          if (probe.foreground.toString() !== Commons.Color.popups.text.toString()) throw new Error("Native hover palette lost")
+          probe.hasCursor = false
+          probe.destructive = true
+          if (probe.background.toString() !== Commons.Color.urgent.toString()) throw new Error("Destructive ignores semantic color")
+          if (contrast(probe.foreground, probe.background) < 4.5) throw new Error("Destructive contrast failed")
+          probe.destructive = false
+          probe.importance = "secondary"
+          if (!probe.bordered || probe.background.a <= 0 || probe.background.a >= 1) throw new Error("Secondary hierarchy failed")
+          probe.importance = "quiet"
+          if (probe.bordered || probe.background.a !== 0) throw new Error("Quiet hierarchy failed")
           probe.clicked.connect(function() { root.accessiblePresses++ })
           if (probe.Accessible.name !== "Probe") throw new Error("Accessible button name missing")
           probe.Accessible.pressAction()
           probe.enabled = false
           probe.Accessible.pressAction()
           if (root.accessiblePresses !== 1) throw new Error("Accessible press ignores enabled state")
+          if (probe.opacity >= 1) throw new Error("Disabled styling missing")
           probe.destroy()
           var content = root.popup.loadedContent
           var scroll = root.findNamed(content, "omonkey-scroll")

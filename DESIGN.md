@@ -24,7 +24,16 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
   properties to force a dropdown palette. Selection uses native state or a
   restrained theme-accent tint, never screenshot-specific colors.
 - `OmonkeyButton` adds role, readable name and an enabled-guarded accessible
-  press action to the native button without changing its visual behavior.
+  press action while preserving native interaction behavior.
+- Button hierarchy is explicit: `primary` uses the live theme accent, contrasting
+  ink and larger vertical padding; `secondary` uses a neutral tint and border;
+  `quiet` has no resting fill/border. Keep native hover, focus and press states.
+- Destructive intent is independent of importance and uses the theme's urgent
+  color. Removal stays quiet until confirmation; confirmation is the only
+  prominent destructive action and Save becomes secondary during that step.
+- Preview leads playback; Import leads the library; Save leads editing.
+  Navigation, preview/favorite/edit icons and external links stay subordinate.
+  The currently selected pack uses an Active status label, not a disabled button.
 - Keep the authored keyboard mark. Action glyphs use Omarchy's Nerd Font set,
   with translated tooltips and accessible names.
 - `OmonkeyText` always uses `Text.PlainText`. Escape dynamic labels passed to

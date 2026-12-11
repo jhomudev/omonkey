@@ -37,7 +37,7 @@ Evaluated on Omarchy 4.6.0-1 with Qt/qmllint 6.12.1 at release 0.1.1 code
   forbid outer IDs; it makes their resolution deterministic. No name clashes
   between outer IDs and inner properties were found in this file.
 
-## Current residual: 25 `missing-property` warnings (known static limits)
+## Current residual: 28 `missing-property` warnings (known static limits)
 
 The three-view refactor shares plain-text/button components and lints all six shipping
 QML files, rather than only Panel.qml. Re-evaluated on Omarchy 4.6.1 / Qt 6.12.1;
@@ -46,8 +46,9 @@ original 0.1.1 fix.
 
 These warnings are not suppressed and no repo-wide lint disable was added.
 
-- 23 are upstream generic-object tokens: `Commons.Color.popups.text` (8),
-  `Style.font.*` (1 `family`, 12 `caption`, 1 `body`, 1 `title`).
+- 26 are upstream generic-object tokens: `Commons.Color.popups.text` (10),
+  `Style.font.*` (1 `family`, 12 `caption`, 1 `body`, 1 `title`),
+  and `Style.spacing.controlPaddingY` (1).
   At runtime they exist: `Color.qml` defines
   `popups` as a `QtObject` with `text`/`background`/`border`, and `Style.qml`
   defines `font` and `spacing` as `QtObject` token groups. qmllint types them
@@ -72,7 +73,7 @@ ln -s /usr/share/omarchy/shell "$LINT_ROOT/qs"   # $OMARCHY_PATH/shell on your s
 ```
 
 qmllint exits 0 by default even with warnings, so judge the output, not the
-exit code. Expected output: exactly the 25 `missing-property` warnings above.
+exit code. Expected output: exactly the 28 `missing-property` warnings above.
 
 ## Runtime validation and its limits
 

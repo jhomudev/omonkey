@@ -268,6 +268,7 @@ Panel {
           }
           OmonkeyButton {
             visible: !root.connected
+            importance: "primary"
             text: strings.t("retry")
             focusable: true
             onClicked: root.refresh()

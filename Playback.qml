@@ -82,6 +82,7 @@ ColumnLayout {
       font.bold: true
     }
     OmonkeyButton {
+      importance: "secondary"
       text: view.labels.t("changeSound")
       focusable: true
       onClicked: { view.controller.favoritesOnly = false; view.controller.navigate("library") }
@@ -91,14 +92,15 @@ ColumnLayout {
     Layout.fillWidth: true
     OmonkeyButton {
       Layout.fillWidth: true
+      importance: "primary"
       text: view.labels.t("preview")
       focusable: true
-      bordered: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.paused
       onClicked: view.controller.run(["preview"])
     }
     OmonkeyButton {
       Layout.fillWidth: true
+      importance: "secondary"
       text: view.labels.t(view.controller.daemonState.enabled ? "silence" : "enableSounds")
       focusable: true
       enabled: !view.controller.controlsBusy
@@ -151,6 +153,7 @@ ColumnLayout {
     Layout.fillWidth: true
     OmonkeyButton {
       Layout.fillWidth: true
+      importance: "secondary"
       text: view.labels.t("soundPacks")
       focusable: true
       onClicked: { view.controller.favoritesOnly = false; view.controller.navigate("library") }

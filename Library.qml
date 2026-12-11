@@ -106,7 +106,7 @@ ColumnLayout {
             font.bold: packRow.selected
           }
           OmonkeyText {
-            text: view.labels.t(packRow.selected ? "activeSound" : packRow.modelData.imported ? "importedSound" : "includedSound")
+            text: view.labels.t(packRow.modelData.imported ? "importedSound" : "includedSound")
             font.pixelSize: Style.font.caption
           }
         }
@@ -121,11 +121,19 @@ ColumnLayout {
           onClicked: view.controller.toggleFavorite(packRow.modelData.id)
         }
         OmonkeyButton {
-          text: view.labels.t(packRow.selected ? "activeSound" : "useSound")
+          visible: !packRow.selected
+          importance: "secondary"
+          text: view.labels.t("useSound")
           focusable: true
           enabled: !packRow.selected && !view.controller.controlsBusy
           onActiveFocusChanged: if (activeFocus) packRow.reveal()
           onClicked: view.controller.run(["select", packRow.modelData.id])
+        }
+        OmonkeyText {
+          visible: packRow.selected
+          text: view.labels.t("activeSound")
+          color: Commons.Color.accent
+          font.bold: true
         }
         OmonkeyButton {
           visible: packRow.modelData.imported === true
@@ -163,6 +171,7 @@ ColumnLayout {
     }
     OmonkeyButton {
       Layout.fillWidth: true
+      importance: view.controller.confirmRemoval ? "secondary" : "primary"
       text: view.labels.t("renamePack")
       focusable: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy && view.controller.renameDraft.trim().length > 0
@@ -178,6 +187,8 @@ ColumnLayout {
       Layout.fillWidth: true
       OmonkeyButton {
         Layout.fillWidth: true
+        importance: view.controller.confirmRemoval ? "primary" : "quiet"
+        destructive: true
         text: view.labels.t(view.controller.confirmRemoval ? "confirmRemove" : "removePack")
         focusable: true
         enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy
@@ -190,6 +201,7 @@ ColumnLayout {
         }
       }
       OmonkeyButton {
+        importance: "secondary"
         text: view.labels.t("cancel")
         focusable: true
         onClicked: { view.controller.libraryId = ""; view.controller.confirmRemoval = false }
@@ -203,6 +215,7 @@ ColumnLayout {
     OmonkeyButton {
       objectName: "omonkey-import"
       Layout.fillWidth: true
+      importance: "primary"
       text: view.labels.t(view.controller.daemonState.importing ? "importing" : "importPack")
       focusable: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy
@@ -222,6 +235,7 @@ ColumnLayout {
       id: download
       required property var modelData
       Layout.fillWidth: true
+      importance: "secondary"
       text: view.labels.t(modelData.upgradeAvailable ? "upgradeNamed" : "downloadNamed").arg(Model.plainLabel(modelData.name))
       focusable: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy
