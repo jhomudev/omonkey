@@ -119,6 +119,7 @@ ColumnLayout {
   }
   PanelSlider {
     id: volumeSlider
+    objectName: "omonkey-volume"
     Layout.fillWidth: true
     bar: view.controller.bar
     minimum: 0
@@ -130,6 +131,7 @@ ColumnLayout {
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
     Accessible.name: view.labels.t("volume")
+    Accessible.description: view.labels.t("percent").arg(Commons.I18n.formatNumber(Math.round(liveValue)))
     onReleased: function(value) { view.controller.changeVolume(value) }
     Keys.onLeftPressed: view.controller.changeVolume(value + (LayoutMirroring.enabled ? step : -step))
     Keys.onRightPressed: view.controller.changeVolume(value + (LayoutMirroring.enabled ? -step : step))

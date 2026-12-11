@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import tempfile
 
@@ -15,6 +16,19 @@ with tempfile.TemporaryDirectory(prefix="omonkey-panel-", dir="/tmp/opencode") a
     work = Path(tmp)
     config = work / "config"
     config.mkdir()
+    events = config / "TestEvents"
+    events.mkdir()
+    shutil.copy("tests/keyevents.cpp", events)
+    libexec = subprocess.check_output(
+        ["pkg-config", "--variable=libexecdir", "Qt6Core"], text=True).strip()
+    flags = shlex.split(subprocess.check_output(
+        ["pkg-config", "--cflags", "--libs", "Qt6Quick", "Qt6Qml"], text=True))
+    subprocess.run([str(Path(libexec) / "moc"), str(events / "keyevents.cpp"),
+                    "-o", str(events / "keyevents.moc"),
+                    *[flag for flag in flags if flag.startswith(("-I", "-D"))]], check=True)
+    subprocess.run(["c++", "-shared", "-fPIC", str(events / "keyevents.cpp"),
+                    "-o", str(events / "libtestevents.so"), *flags], check=True)
+    (events / "qmldir").write_text("module TestEvents\nplugin testevents\n")
     shell = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "shell"
     for item in shell.iterdir():
         if item.name != "shell.qml":
@@ -40,6 +54,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import TestEvents 1.0
 ShellRoot {
   id: root
   property var widget
@@ -48,6 +63,58 @@ ShellRoot {
   property int accessiblePresses: 0
   property var hierarchyProbe: null
   property var favoriteProbe: null
+  KeyEvents { id: keys }
+  function checkRemovalKeys() {
+    var remove = findNamed(root.popup.loadedContent, "omonkey-remove")
+    if (!remove || !remove.enabled) throw new Error("Removal probe unavailable")
+    var activations = 0
+    var count = function() { activations++ }
+    remove.clicked.connect(count)
+    for (var key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) {
+      root.widget.confirmRemoval = false
+      var before = activations
+      keys.send(remove, key, true)
+      if (!root.widget.confirmRemoval || activations !== before + 1)
+        throw new Error("Initial key did not arm removal: " + key + "; clicks=" + activations
+          + "; armed=" + root.widget.confirmRemoval + "; visible=" + remove.visible)
+      for (var i = 0; i < 5; i++) {
+        keys.send(remove, key, false, true)
+        keys.send(remove, key, true, true)
+      }
+      if (!root.widget.confirmRemoval || activations !== before + 1 || root.widget.controlsBusy)
+        throw new Error("Held key confirmed removal: " + key)
+      keys.send(remove, key, false)
+      // Keep commands queued behind an isolated fake status poll while testing all keys.
+      keys.send(remove, key, true)
+      keys.send(remove, key, false)
+      if (root.widget.confirmRemoval || activations !== before + 2)
+        throw new Error("Fresh press did not confirm removal: " + key)
+      if (JSON.stringify(root.widget.pendingCommand) !== '["remove","custom-example"]')
+        throw new Error("Fresh confirmation did not queue the fixture removal")
+      root.widget.pendingCommand = null
+    }
+    remove.enabled = false
+    var before = activations
+    for (var key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) {
+      keys.send(remove, key, true)
+      keys.send(remove, key, false)
+    }
+    remove.Accessible.pressAction()
+    if (activations !== before) throw new Error("Disabled removal activated")
+    remove.enabled = true
+    remove.focusable = false
+    keys.send(remove, Qt.Key_Return, true)
+    keys.send(remove, Qt.Key_Return, false)
+    if (activations !== before) throw new Error("Non-focusable button activated")
+    remove.focusable = true
+    remove.Accessible.pressAction()
+    if (!root.widget.confirmRemoval || activations !== before + 1)
+      throw new Error("Accessible removal did not arm")
+    keys.send(remove, Qt.Key_Return, true)
+    keys.send(remove, Qt.Key_Return, false)
+    remove.clicked.disconnect(count)
+    console.log("REMOVAL_KEYS_OK Return Enter Space: initial/repeat/fresh/disabled/accessibility")
+  }
   function contrast(a, b) {
     function luminance(c) {
       var channels = [c.r, c.g, c.b].map(function(v) {
@@ -113,10 +180,19 @@ ShellRoot {
       } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11
                  || root.step === 13 || root.step === 15 || root.step === 17 || root.step === 19) {
         if (root.step === 3) {
+          var volume = root.findNamed(root.popup.loadedContent, "omonkey-volume")
+          if (!volume || volume.Accessible.description !== "55%")
+            throw new Error("Localized volume description missing")
+          volume.dragging = true
+          volume.liveValue = 42.6
+          if (volume.Accessible.description !== "43%") throw new Error("Live volume description did not round")
+          volume.dragging = false
+          volume.liveValue = volume.value
           root.favoriteProbe = root.findNamed(root.popup.loadedContent, "omonkey-favorite-eg-oreo")
           if (!root.favoriteProbe) throw new Error("Favorite probe missing")
           root.favoriteProbe.hasCursor = true
           root.widget.daemonState = Object.assign({}, root.widget.daemonState, { volume: 56 })
+          if (volume.Accessible.description !== "56%") throw new Error("Volume description did not update")
           if (root.findNamed(root.popup.loadedContent, "omonkey-favorite-eg-oreo") !== root.favoriteProbe)
             throw new Error("Status update recreated favorite delegate")
           root.widget.refresh()
@@ -211,6 +287,10 @@ ShellRoot {
           root.widget.connected = true
           root.widget.daemonState = Object.assign({}, root.widget.daemonState, { ready: false })
         }
+        if (root.step === 9) {
+          root.widget.refresh()
+          root.checkRemovalKeys()
+        }
         frame.height = root.popup.loadedContent.implicitHeight
         win.implicitHeight = frame.height + 40
       } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12
@@ -288,7 +368,7 @@ ShellRoot {
     template = template.replace("BUTTON_URL", json.dumps((plugin / "OmonkeyButton.qml").as_uri()))
     template = template.replace("OUTPUT", json.dumps(str(output)))
     (config / "shell.qml").write_text(template)
-    env = dict(os.environ, QT_QPA_PLATFORMTHEME="", QT_STYLE_OVERRIDE="")
+    env = dict(os.environ, QT_QPA_PLATFORMTHEME="", QT_STYLE_OVERRIDE="", QML_IMPORT_PATH=str(config))
     try:
         result = subprocess.run(["quickshell", "-p", str(config), "--no-color"],
                                 env=env, capture_output=True, text=True, timeout=15)
@@ -296,7 +376,10 @@ ShellRoot {
         raise AssertionError((error.stdout or b"").decode() + (error.stderr or b"").decode()) from error
     log = result.stdout + result.stderr
     assert "PANEL_RENDER_OK" in log, log
+    assert "REMOVAL_KEYS_OK" in log, log
+    print("Removal keyboard regression passed: Return/Enter/Space, repeat, fresh press, disabled and accessible actions.")
     assert "select eg-oreo" in command_log.read_text().splitlines(), "Queued click was lost"
+    assert "remove custom-example" in command_log.read_text().splitlines(), "Fresh confirmation was not dispatched"
     problems = [line for line in log.splitlines()
                 if ("WARN" in line or "ERROR" in line) and (str(plugin) in line or "shell.qml" in line)]
     assert not problems, "\n".join(problems)

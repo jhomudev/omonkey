@@ -189,6 +189,7 @@ ColumnLayout {
         Layout.fillWidth: true
         importance: view.controller.confirmRemoval ? "primary" : "quiet"
         destructive: true
+        objectName: "omonkey-remove"
         text: view.labels.t(view.controller.confirmRemoval ? "confirmRemove" : "removePack")
         focusable: true
         enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy

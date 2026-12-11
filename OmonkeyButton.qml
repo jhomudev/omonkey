@@ -25,6 +25,14 @@ Ui.Button {
     PropertyChanges { button.color: button.primaryFill }
   }
   focusable: true
+  // Consume activation before the inherited handlers; held keys must not confirm removal.
+  Keys.forwardTo: [activationKeys]
+  Item {
+    id: activationKeys
+    Keys.onReturnPressed: event => { if (button.enabled && button.focusable && !event.isAutoRepeat) button.clicked() }
+    Keys.onEnterPressed: event => { if (button.enabled && button.focusable && !event.isAutoRepeat) button.clicked() }
+    Keys.onSpacePressed: event => { if (button.enabled && button.focusable && !event.isAutoRepeat) button.clicked() }
+  }
   Accessible.role: Accessible.Button
   Accessible.name: tooltipText || text
   Accessible.onPressAction: if (enabled) button.clicked()
