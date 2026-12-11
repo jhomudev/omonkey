@@ -15,29 +15,38 @@ ColumnLayout {
   readonly property bool editing: controller.libraryPack !== null && controller.libraryPack.imported === true
   spacing: Style.space(12)
 
-  TextField {
-    id: search
+  RowLayout {
     Layout.fillWidth: true
     visible: !view.editing
-    text: view.controller.searchQuery
-    maximumLength: 80
-    placeholderText: view.labels.t("searchSounds")
-    Accessible.name: view.labels.t("searchSounds")
-    foreground: Commons.Color.popups.text
-    onTextEdited: view.controller.searchQuery = text
+    TextField {
+      id: search
+      Layout.fillWidth: true
+      text: view.controller.searchQuery
+      maximumLength: 80
+      placeholderText: view.labels.t("searchSounds")
+      Accessible.name: view.labels.t("searchSounds")
+      foreground: Commons.Color.popups.text
+      onTextEdited: view.controller.searchQuery = text
+    }
+    OmonkeyButton {
+      objectName: "omonkey-clear-search"
+      text: view.labels.t("clearSearch")
+      visible: view.controller.searchQuery.length > 0
+      onClicked: { view.controller.searchQuery = ""; search.forceActiveFocus() }
+    }
   }
   RowLayout {
     Layout.fillWidth: true
     visible: !view.editing
-    Button {
+    OmonkeyButton {
       text: view.labels.t("allSounds")
-      bordered: !view.controller.favoritesOnly
+      selected: !view.controller.favoritesOnly
       focusable: true
       onClicked: view.controller.favoritesOnly = false
     }
-    Button {
+    OmonkeyButton {
       text: view.labels.t("favorites")
-      bordered: view.controller.favoritesOnly
+      selected: view.controller.favoritesOnly
       focusable: true
       onClicked: view.controller.favoritesOnly = true
     }
@@ -77,7 +86,7 @@ ColumnLayout {
         id: packContent
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.space(8) }
         spacing: Style.space(6)
-        Button {
+        OmonkeyButton {
           text: "󰐊"
           tooltipText: view.labels.t("preview")
           Accessible.name: view.labels.t("previewNamed").arg(packRow.modelData.name)
@@ -101,7 +110,7 @@ ColumnLayout {
             font.pixelSize: Style.font.caption
           }
         }
-        Button {
+        OmonkeyButton {
           text: Model.isFavorite(view.controller.daemonState, packRow.modelData.id) ? "󰓎" : "󰓒"
           tooltipText: view.labels.t(Model.isFavorite(view.controller.daemonState, packRow.modelData.id) ? "removeFavorite" : "addFavorite")
           Accessible.name: tooltipText
@@ -111,14 +120,14 @@ ColumnLayout {
           onActiveFocusChanged: if (activeFocus) packRow.reveal()
           onClicked: view.controller.toggleFavorite(packRow.modelData.id)
         }
-        Button {
+        OmonkeyButton {
           text: view.labels.t(packRow.selected ? "activeSound" : "useSound")
           focusable: true
           enabled: !packRow.selected && !view.controller.controlsBusy
           onActiveFocusChanged: if (activeFocus) packRow.reveal()
           onClicked: view.controller.run(["select", packRow.modelData.id])
         }
-        Button {
+        OmonkeyButton {
           visible: packRow.modelData.imported === true
           text: "󰏫"
           tooltipText: view.labels.t("managePack")
@@ -152,7 +161,7 @@ ColumnLayout {
       onTextEdited: view.controller.renameDraft = text
       onAccepted: if (text.trim()) view.controller.run(["rename", view.controller.libraryId, text])
     }
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t("renamePack")
       focusable: true
@@ -167,7 +176,7 @@ ColumnLayout {
     }
     RowLayout {
       Layout.fillWidth: true
-      Button {
+      OmonkeyButton {
         Layout.fillWidth: true
         text: view.labels.t(view.controller.confirmRemoval ? "confirmRemove" : "removePack")
         focusable: true
@@ -180,7 +189,7 @@ ColumnLayout {
           } else view.controller.confirmRemoval = true
         }
       }
-      Button {
+      OmonkeyButton {
         text: view.labels.t("cancel")
         focusable: true
         onClicked: { view.controller.libraryId = ""; view.controller.confirmRemoval = false }
@@ -191,14 +200,15 @@ ColumnLayout {
   RowLayout {
     Layout.fillWidth: true
     visible: !view.editing
-    Button {
+    OmonkeyButton {
+      objectName: "omonkey-import"
       Layout.fillWidth: true
       text: view.labels.t(view.controller.daemonState.importing ? "importing" : "importPack")
       focusable: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.busy
       onClicked: view.controller.run(["import"])
     }
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t("browseShort")
       tooltipText: view.labels.t("browsePacks")
@@ -208,7 +218,7 @@ ColumnLayout {
   }
   Repeater {
     model: view.editing ? [] : Model.available(view.controller.daemonState)
-    delegate: Button {
+    delegate: OmonkeyButton {
       id: download
       required property var modelData
       Layout.fillWidth: true

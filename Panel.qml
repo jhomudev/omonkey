@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -165,11 +166,22 @@ Panel {
       }
       Flickable {
         id: scroll
+        objectName: "omonkey-scroll"
         anchors.fill: parent
         contentWidth: width
         contentHeight: column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: Qt.callLater(revealFocus)
+        function revealFocus(item) {
+          item = item || focusedItem
+          var ancestor = item
+          while (ancestor && ancestor !== column) ancestor = ancestor.parent
+          if (!item || ancestor !== column) return
+          var top = item.mapToItem(scroll.contentItem, 0, 0).y
+          contentY = Model.revealPosition(contentY, height, contentHeight, top, item.height)
+        }
         ColumnLayout {
           id: column
           width: scroll.width
@@ -177,7 +189,7 @@ Panel {
           RowLayout {
             Layout.fillWidth: true
             spacing: Style.space(12)
-            Button {
+            OmonkeyButton {
               visible: root.page !== "playback"
               text: "󰁍"
               tooltipText: strings.t("backToSounds")
@@ -203,7 +215,7 @@ Panel {
               OmonkeyText {
                 Layout.fillWidth: true
                 visible: root.page === "playback"
-                text: !root.connected ? strings.t("connecting")
+                text: !root.connected ? strings.t(root.failure ? "serviceUnavailable" : "connecting")
                   : root.daemonState.paused ? strings.t(root.daemonState.pauseReason === "locked" ? "paused" : "lockUnknown")
                   : root.daemonState.enabled && !root.daemonState.ready ? strings.t("loading")
                   : strings.t(root.daemonState.enabled ? "on" : "off")
@@ -254,7 +266,7 @@ Panel {
             font.pixelSize: Style.font.caption
             Accessible.role: Accessible.AlertMessage
           }
-          Button {
+          OmonkeyButton {
             visible: !root.connected
             text: strings.t("retry")
             focusable: true

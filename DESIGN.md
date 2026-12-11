@@ -21,6 +21,8 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
 - Use `qs.Ui` controls and `qs.Commons` tokens. Do not patch private child
   properties to force a dropdown palette. Selection uses native state or a
   restrained theme-accent tint, never screenshot-specific colors.
+- `OmonkeyButton` adds role, readable name and an enabled-guarded accessible
+  press action to the native button without changing its visual behavior.
 - Keep the authored keyboard mark. Action glyphs use Omarchy's Nerd Font set,
   with translated tooltips and accessible names.
 - `OmonkeyText` always uses `Text.PlainText`. Escape dynamic labels passed to
@@ -28,7 +30,10 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
 - Status polling runs only while open and pauses while typing or dragging
   volume. Status-only updates must not reset library scrolling or search.
 - Escape dismisses editing, returns to playback, then closes the panel.
-  Pack-row keyboard focus scrolls that row into view.
+  Pack-row keyboard focus scrolls that row into view; the outer popup also
+  reveals focused controls when the available height is short.
+- Search has a clear action; All/Favorites use the native selected state.
+  Connection loss must not present cached audio readiness as current status.
 - Do not invent latency, device names, switch weights, switch categories,
   audio controls, or shortcut badges from illustrative references.
 - Source UI text is English with matching English/Spanish catalogs and live
@@ -36,6 +41,7 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
 
 ## Verification
 
-`python3 tests/panel.py` renders playback, library, settings, editing and removal
-confirmation in an isolated shell without contacting the active daemon.
+`python3 tests/panel.py` renders playback, library, settings, editing, removal
+confirmation, empty favorites, no results and offline states in an isolated
+shell without contacting the active daemon.
 Current renders were inspected on Omarchy 4.6.1 / Qt 6.12.1.

@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
         bundle.extractall(tmp, filter="data")
     root = Path(tmp) / name
     for file in ("bin/install", "bin/uninstall", "build/omonkey", "Panel.qml",
-                 "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml",
+                 "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml", "OmonkeyButton.qml",
                  "Model.js", "manifest.json", "tools/shortcut.py",
                  "i18n/en.json", "i18n/es.json", "systemd/omonkey.service",
                  "BUILD-INFO.txt", "LICENSE", "THIRD_PARTY_NOTICES.md"):

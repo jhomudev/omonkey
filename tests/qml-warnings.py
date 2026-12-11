@@ -63,7 +63,7 @@ if qmllint and shell.is_dir():
     with tempfile.TemporaryDirectory(prefix="omonkey-lint-") as tmp:
         Path(tmp, "qs").symlink_to(shell, target_is_directory=True)
         result = subprocess.run(
-            [qmllint, "-I", tmp, "Panel.qml", "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml"],
+            [qmllint, "-I", tmp, "Panel.qml", "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml", "OmonkeyButton.qml"],
             capture_output=True, text=True, timeout=120,
         )
     output = result.stdout + result.stderr

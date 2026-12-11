@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix="omonkey-panel-", dir="/tmp/opencode") a
     plugin = work / "plugin"
     plugin.mkdir()
     shutil.copy("Model.js", plugin)
-    for name in ("Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml"):
+    for name in ("Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml", "OmonkeyButton.qml"):
         shutil.copy(name, plugin)
     shutil.copytree("i18n", plugin / "i18n")
     source = Path("Panel.qml").read_text()
@@ -41,6 +41,7 @@ ShellRoot {
   property var widget
   property var popup
   property int step: 0
+  property int accessiblePresses: 0
   function findNamed(item, name) {
     if (item.objectName === name) return item
     for (var child of (item.children || [])) {
@@ -91,25 +92,57 @@ ShellRoot {
         if (!content) throw new Error("Lazy content did not load")
         content.parent = frame
         content.width = frame.width
-      } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11) {
+      } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11
+                 || root.step === 13 || root.step === 15 || root.step === 17) {
         if (root.step === 5) {
           var library = root.findNamed(root.popup.loadedContent, "omonkey-library")
           if (!library || library.results.length !== 11) throw new Error("Library model missing")
           root.widget.searchQuery = "IMPORTED"
           if (library.results.length !== 1) throw new Error("Case-insensitive search failed")
-          root.widget.searchQuery = ""
+          var clear = root.findNamed(library, "omonkey-clear-search")
+          if (!clear || clear.Accessible.role !== Accessible.Button) throw new Error("Search button is not accessible")
+          clear.Accessible.pressAction()
+          if (root.widget.searchQuery !== "") throw new Error("Clear-search action failed")
           root.widget.favoritesOnly = true
           if (library.results.length !== 4) throw new Error("Favorite filter failed")
           root.widget.favoritesOnly = false
           var snapshot = root.widget.librarySnapshot
           root.widget.daemonState = Object.assign({}, root.widget.daemonState, { previewReady: true })
           if (root.widget.librarySnapshot !== snapshot) throw new Error("Status poll changed library snapshot")
+          var buttonComponent = Qt.createComponent(BUTTON_URL)
+          var probe = buttonComponent.createObject(host, { text: "Probe" })
+          probe.clicked.connect(function() { root.accessiblePresses++ })
+          if (probe.Accessible.name !== "Probe") throw new Error("Accessible button name missing")
+          probe.Accessible.pressAction()
+          probe.enabled = false
+          probe.Accessible.pressAction()
+          if (root.accessiblePresses !== 1) throw new Error("Accessible press ignores enabled state")
+          probe.destroy()
+          var content = root.popup.loadedContent
+          var scroll = root.findNamed(content, "omonkey-scroll")
+          var action = root.findNamed(library, "omonkey-import")
+          content.height = 120
+          scroll.revealFocus(action)
+          if (scroll.contentY <= 0) throw new Error("Short panel did not reveal lower action")
+          content.height = Qt.binding(function() { return content.implicitHeight })
+          scroll.contentY = 0
+        }
+        if (root.step === 7) {
+          var audio = root.findNamed(root.popup.loadedContent, "omonkey-audio-status")
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { ready: true })
+          var online = audio.text
+          root.widget.connected = false
+          if (audio.text === online) throw new Error("Offline audio status still reports ready")
+          root.widget.connected = true
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { ready: false })
         }
         frame.height = root.popup.loadedContent.implicitHeight
         win.implicitHeight = frame.height + 40
-      } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12) {
+      } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12
+                 || root.step === 14 || root.step === 16 || root.step === 18) {
         var name = root.step === 4 ? "playback" : root.step === 6 ? "library"
-          : root.step === 8 ? "settings" : root.step === 10 ? "edit" : "confirm"
+          : root.step === 8 ? "settings" : root.step === 10 ? "edit" : root.step === 12 ? "confirm"
+          : root.step === 14 ? "empty-favorites" : root.step === 16 ? "no-results" : "offline"
         frame.grabToImage(function(result) {
           result.saveToFile(OUTPUT + "/" + name + ".png")
           if (name === "playback") root.widget.navigate("library")
@@ -118,8 +151,20 @@ ShellRoot {
             root.widget.navigate("library")
             root.widget.editPack("custom-example")
           } else if (name === "edit") root.widget.confirmRemoval = true
+          else if (name === "confirm") {
+            root.widget.daemonState = Object.assign({}, root.widget.daemonState, { favorites: [] })
+            root.widget.navigate("playback")
+          } else if (name === "empty-favorites") {
+            root.widget.navigate("library")
+            root.widget.searchQuery = "No matching sound"
+          } else if (name === "no-results") {
+            root.widget.daemonState = Object.assign({}, root.widget.daemonState, { ready: true })
+            root.widget.connected = false
+            root.widget.failure = "Omonkey is unavailable."
+            root.widget.navigate("settings")
+          }
         })
-      } else if (root.step === 13) {
+      } else if (root.step === 19) {
         console.log("PANEL_RENDER_OK")
         Qt.quit()
       }
@@ -136,6 +181,7 @@ ShellRoot {
     template = template.replace("PACK_FIXTURE", json.dumps(packs))
     template = template.replace("FAVORITE_FIXTURE", json.dumps(favorites))
     template = template.replace("PLUGIN_URL", json.dumps((plugin / "Panel.qml").as_uri()))
+    template = template.replace("BUTTON_URL", json.dumps((plugin / "OmonkeyButton.qml").as_uri()))
     template = template.replace("OUTPUT", json.dumps(str(output)))
     (config / "shell.qml").write_text(template)
     env = dict(os.environ, QT_QPA_PLATFORMTHEME="", QT_STYLE_OVERRIDE="")
@@ -146,6 +192,6 @@ ShellRoot {
     problems = [line for line in log.splitlines()
                 if ("WARN" in line or "ERROR" in line) and (str(plugin) in line or "shell.qml" in line)]
     assert not problems, "\n".join(problems)
-    for name in ("playback", "library", "settings", "edit", "confirm"):
+    for name in ("playback", "library", "settings", "edit", "confirm", "empty-favorites", "no-results", "offline"):
         assert (output / f"{name}.png").is_file()
     print(f"Isolated lazy panel rendered without plugin QML errors: {output}")

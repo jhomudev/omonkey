@@ -71,3 +71,10 @@ function searchPacks(state, query, favoritesOnly) {
       && String(item.name || "").toLocaleLowerCase().indexOf(term) !== -1
   })
 }
+
+function revealPosition(current, viewport, content, top, height) {
+  var target = current
+  if (top < current || height > viewport) target = top
+  else if (top + height > current + viewport) target = top + height - viewport
+  return Math.max(0, Math.min(Math.max(0, content - viewport), target))
+}

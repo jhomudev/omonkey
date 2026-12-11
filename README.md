@@ -102,6 +102,7 @@ audio creates a separate pack rather than updating the previous one.
 
 **Sound packs** opens the library of included and imported sounds. Search by
 name, preview without changing playback, use a sound, or star it as a favorite.
+Use **Clear** to reset the search without changing the All/Favorites filter.
 The **Favorites** filter shows only starred sounds; the main view offers quick
 selection of the first four, with **View all** opening the full favorites list.
 Up to 32 favorites are persisted without changing playback or volume.

@@ -39,7 +39,7 @@ Evaluated on Omarchy 4.6.0-1 with Qt/qmllint 6.12.1 at release 0.1.1 code
 
 ## Current residual: 25 `missing-property` warnings (known static limits)
 
-The three-view refactor shares a plain-text component and lints all five shipping
+The three-view refactor shares plain-text/button components and lints all six shipping
 QML files, rather than only Panel.qml. Re-evaluated on Omarchy 4.6.1 / Qt 6.12.1;
 no other warning category is present. The historical table above describes the
 original 0.1.1 fix.
@@ -68,7 +68,7 @@ spurious warnings. Create an isolated import root instead:
 ```sh
 LINT_ROOT=$(mktemp -d)
 ln -s /usr/share/omarchy/shell "$LINT_ROOT/qs"   # $OMARCHY_PATH/shell on your system
-/usr/lib/qt6/bin/qmllint -I "$LINT_ROOT" Panel.qml Playback.qml Library.qml Settings.qml OmonkeyText.qml
+/usr/lib/qt6/bin/qmllint -I "$LINT_ROOT" Panel.qml Playback.qml Library.qml Settings.qml OmonkeyText.qml OmonkeyButton.qml
 ```
 
 qmllint exits 0 by default even with warnings, so judge the output, not the
@@ -89,13 +89,16 @@ exit code. Expected output: exactly the 25 `missing-property` warnings above.
   content, required-property delegate) verified outer-ID resolution and
   delegate `modelData` delivery under both behaviours.
 - `python3 tests/panel.py` now provides a repeatable isolated render of the
-  actual lazy content in playback, library, settings, editing and removal-confirmation states.
+  actual lazy content in playback, library, settings, editing, removal confirmation,
+  empty-favorites, no-results and offline states.
   It replaces only the executable path in a temporary copy with `/usr/bin/true`,
   never opens the real popup or contacts the installed daemon, and saves captures
   under `/tmp/opencode/omonkey-panel/`. Run only in an unlocked Hyprland session.
   These renders were checked on Omarchy 4.6.1 / Qt 6.12.1 without plugin QML errors.
   The harness also checks name search, favorites filtering and snapshot stability
   during status-only changes, without mutating real user preferences.
+  It also exercises accessible press/disabled behavior, clear-search, a short
+  viewport's focus-reveal helper, and offline audio status with a stale ready snapshot.
 - Not tested: pointer/keyboard interaction with the popup controls (toggle,
   slider keys/drag, preview/import/download buttons), RTL mirroring, and the
   delegate download click with real pack data. Rendering verifies construction

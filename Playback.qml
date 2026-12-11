@@ -20,7 +20,7 @@ ColumnLayout {
       text: view.labels.t("favorites")
       font.bold: true
     }
-    Button {
+    OmonkeyButton {
       text: view.labels.t("viewAll")
       focusable: true
       onClicked: { view.controller.favoritesOnly = true; view.controller.navigate("library") }
@@ -39,7 +39,7 @@ ColumnLayout {
     rowSpacing: Style.space(8)
     Repeater {
       model: Model.favoritePacks(view.controller.daemonState).slice(0, 4)
-      delegate: Button {
+      delegate: OmonkeyButton {
         id: favorite
         required property var modelData
         selected: modelData.id === view.controller.daemonState.selected
@@ -81,7 +81,7 @@ ColumnLayout {
       text: (Model.pack(view.controller.daemonState, view.controller.daemonState.selected) || {}).name || ""
       font.bold: true
     }
-    Button {
+    OmonkeyButton {
       text: view.labels.t("changeSound")
       focusable: true
       onClicked: { view.controller.favoritesOnly = false; view.controller.navigate("library") }
@@ -89,7 +89,7 @@ ColumnLayout {
   }
   RowLayout {
     Layout.fillWidth: true
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t("preview")
       focusable: true
@@ -97,7 +97,7 @@ ColumnLayout {
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.paused
       onClicked: view.controller.run(["preview"])
     }
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t(view.controller.daemonState.enabled ? "silence" : "enableSounds")
       focusable: true
@@ -149,13 +149,13 @@ ColumnLayout {
   PanelSeparator { Layout.fillWidth: true }
   RowLayout {
     Layout.fillWidth: true
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t("soundPacks")
       focusable: true
       onClicked: { view.controller.favoritesOnly = false; view.controller.navigate("library") }
     }
-    Button {
+    OmonkeyButton {
       Layout.fillWidth: true
       text: view.labels.t("settings")
       focusable: true

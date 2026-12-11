@@ -28,7 +28,9 @@ ColumnLayout {
   OmonkeyText { text: view.labels.t("audioStatus"); font.bold: true }
   OmonkeyText {
     Layout.fillWidth: true
-    text: view.labels.t(view.controller.daemonState.ready ? "audioReady" : "audioIdle")
+    objectName: "omonkey-audio-status"
+    text: view.labels.t(!view.controller.connected ? "audioUnknown"
+      : view.controller.daemonState.ready ? "audioReady" : "audioIdle")
   }
   OmonkeyText {
     Layout.fillWidth: true
