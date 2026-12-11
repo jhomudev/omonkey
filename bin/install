@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--prebuilt" ) ]]; then
+  echo "Usage: ./bin/install [--prebuilt]" >&2
+  exit 1
+fi
+if [[ "${1:-}" == "--prebuilt" ]]; then
+  # Check architecture and shared libraries before changing the installation.
+  ./build/omonkey --help >/dev/null
+else
+  ./bin/build
+fi
 hyprctl -j locked | python3 -c 'import json,sys; state=json.load(sys.stdin); sys.exit(0 if state.get("locked") is False else "Unlock the screen before installing Omonkey.")'
-./bin/build
 omarchy plugin validate .
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 plugin="$config/omarchy/plugins/local.omonkey"

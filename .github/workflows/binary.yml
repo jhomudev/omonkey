@@ -1,0 +1,30 @@
+name: Build binary bundle
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git qt6-base libevdev libpulse wayland python ffmpeg nodejs
+      - uses: actions/checkout@v4
+      - name: Run automated checks
+        run: |
+          mkdir -p /tmp/opencode
+          ./bin/test
+      - name: Build and package
+        run: bash bin/package
+      - name: Verify bundle
+        run: python3 tests/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omonkey-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error

@@ -7,6 +7,31 @@ feedback on or off. A native QML bar panel controls a small C++ daemon.
 
 ## Install
 
+### Binary bundle (Arch Linux / Omarchy, x86_64)
+
+Tagged builds and manual runs of **Build binary bundle** in GitHub Actions produce
+an `omonkey-linux-x86_64` artifact containing a tarball and its SHA-256 checksum.
+These are dynamically linked Arch builds, not portable binaries for other
+distributions. No binary release has been published yet.
+
+Download both files from a trusted build, then:
+
+```sh
+sha256sum -c omonkey-*.tar.gz.sha256
+tar -xzf omonkey-<version>-linux-x86_64.tar.gz
+cd omonkey-<version>-linux-x86_64
+./bin/install --prebuilt
+```
+
+Use the actual version in place of `<version>`. Runtime dependencies are
+`qt6-base`, `libevdev`, `libpulse`, `wayland`, and `python`; importing packs also
+requires `ffmpeg`. Omarchy and keyboard permissions are still required.
+Checksums detect corruption, not a compromised download source.
+The installer checks that the executable runs before changing the installation.
+Review `BUILD-INFO.txt` for the build environment and linked libraries.
+
+### Build from source
+
 Requires Omarchy's Quickshell plugin API, a working PipeWire-Pulse or PulseAudio
 server, and readable keyboard input devices. Current automated checks and bar
 rendering were verified on **4.6.0-1 / Qt 6.12.1**; the initial release was tested
@@ -22,11 +47,15 @@ the plugin source; it does not build the daemon or install its user service.
 Clone this repository outside `~/.config/omarchy/plugins/` and use the installer:
 
 ```sh
-git clone https://github.com/jhomudev/omonkey-plugin.git
-cd omonkey-plugin
+git clone https://github.com/jhomudev/omonkey.git
+cd omonkey
 ./bin/test
 ./bin/install
 ```
+
+Maintainers can run `./bin/package` to build an offline installation bundle in
+`dist/`, then `python3 tests/package.py` to verify it. Packaging never installs,
+uploads, or publishes anything.
 
 Review `bin/install` before running it. Running the installer explicitly opts in
 to the user-local service, bar widget, and managed shortcut described below.

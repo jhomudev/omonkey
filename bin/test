@@ -16,4 +16,8 @@ python3 tests/download.py
 python3 tests/import.py
 python3 tests/shortcut.py
 python3 tests/qml-warnings.py
-omarchy plugin validate .
+if command -v omarchy >/dev/null; then
+  omarchy plugin validate .
+else
+  echo "Omarchy manifest validation skipped (Omarchy is not installed)."
+fi
