@@ -15,6 +15,7 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
         if (!packs.path(state["selected"].toString()).isEmpty())
             selected = state["selected"].toString();
         restoreEnabled = state["enabled"].toBool();
+        releaseEnabled = state["releaseEnabled"].toBool(true);
         const int savedVolume = state["volume"].toInt(100);
         if (savedVolume >= 0 && savedVolume <= 100) volume = savedVolume;
         const auto savedKeyboard = state.contains("keyboard") ? state["keyboard"].toString() : QString("all");
@@ -33,7 +34,7 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
         if (active && session->state() == SessionLock::Unlocked) audio.play(key);
     });
     connect(&keyboard, &Keyboard::released, this, [this](unsigned key) {
-        if (active && session->state() == SessionLock::Unlocked) audio.play(key, true);
+        if (active && releaseEnabled && session->state() == SessionLock::Unlocked) audio.play(key, true);
     });
     connect(session, &SessionLock::changed, this, [this] {
         if (!syncActivity()) { enabled = false; save(); }
@@ -104,7 +105,8 @@ bool Engine::save() {
     QSaveFile file(directory + "/state.json");
     const auto data = QJsonDocument(QJsonObject{{"selected", selected}, {"enabled", enabled},
                                                {"volume", volume}, {"keyboard", keyboard.selection()},
-                                               {"favorites", QJsonArray::fromStringList(favorites)}})
+                                               {"favorites", QJsonArray::fromStringList(favorites)},
+                                               {"releaseEnabled", releaseEnabled}})
                           .toJson(QJsonDocument::Compact);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         lastError = "Cannot save Omonkey settings. Check disk space and permissions.";
@@ -124,6 +126,7 @@ QJsonObject Engine::status() const {
             {"selected", selected}, {"volume", volume}, {"favorites", QJsonArray::fromStringList(favorites)},
             {"perKey", packs.perKey(selected)},
             {"releaseSounds", packs.hasReleases(selected)},
+            {"releaseEnabled", releaseEnabled},
             {"paused", enabled && session->state() != SessionLock::Unlocked},
             {"pauseReason", session->state() == SessionLock::Unlocked ? ""
                 : session->state() == SessionLock::Locked ? "locked" : "session-unavailable"},
@@ -164,6 +167,14 @@ QJsonObject Engine::command(const QStringList &args) {
         }
     } else if (action == "download" && args.size() == 2) {
         lastError = packs.install(args[1]);
+    } else if (action == "release-sounds" && args.size() == 2) {
+        if (args[1] != "on" && args[1] != "off")
+            lastError = "Release sounds must be on or off.";
+        else {
+            const bool previous = releaseEnabled;
+            releaseEnabled = args[1] == "on";
+            if (!save()) releaseEnabled = previous;
+        }
     } else if (action == "import" && (args.size() == 1 || args.size() == 2)) {
         lastError = packs.importLocal(args.size() == 2 ? args[1] : QString());
     } else if (action == "rename" && args.size() == 3) {

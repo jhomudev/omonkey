@@ -14,7 +14,9 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
   Import and Mechvibes browsing remain available. Imported-pack editing replaces
   the list until dismissed; removal is confirmed inline and protects playback.
 - **Sound settings:** physical-keyboard selection, actual audio connection state,
-  pack release-sound capability, and accurate privacy guidance.
+  pack release-sound capability, a persisted native key-release switch, and
+  accurate privacy guidance. Disable the switch for unsupported packs without
+  clearing the user's preference.
 
 ## Native behavior and safety
 

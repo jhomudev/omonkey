@@ -184,6 +184,8 @@ Lock detection uses no subprocess polling, lock-screen hooks, or logind hint ass
 ~/.local/bin/omonkey keyboard all
 ~/.local/bin/omonkey favorite eg-oreo on
 ~/.local/bin/omonkey favorite eg-oreo off
+~/.local/bin/omonkey release-sounds off
+~/.local/bin/omonkey release-sounds on
 ~/.local/bin/omonkey volume 50
 ~/.local/bin/omonkey import ~/Downloads/keyboard-pack.zip
 ```
@@ -194,6 +196,17 @@ imports asynchronously. Inspect `busy` and `error` with `status`.
 `ready` means the audio stream has connected, not measured latency.
 
 Replace `custom-example` with the pack's actual ID from `status`.
+
+### Sound on key release
+
+**Sound settings → Sound on key release** controls key-up audio independently
+of press sounds. It is on by default and persists across restarts and pack
+changes. Packs without release samples disable the switch without discarding
+the preference. Changing it does not restart audio or capture.
+
+`releaseSounds` in CLI status remains the pack's capability; `releaseEnabled`
+is the saved user preference. Preview still plays a press sample, so compare
+this setting by typing rather than using Preview.
 
 ### Choose a keyboard
 

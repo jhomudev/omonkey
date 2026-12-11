@@ -33,6 +33,8 @@ community packs can then be imported into Omonkey. No embedded online catalog.
 - Physical-key sound mapping: original Mechvibes press/release recordings and
   timings for all ten built-in packs; no synthesized default sounds.
 - Distinct per-key release sounds, with repeats and unmatched releases ignored.
+- Independent persisted release-sound preference, on by default; press playback
+  and capture behavior are unchanged when release sounds are disabled.
 - A conflict-checked global toggle shortcut; never replace an existing shortcut.
 - Automatically pause keyboard capture/audio while locked or lock state is
   unknown; resume only if the user's saved enable preference remains on.

@@ -26,6 +26,12 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
         assert len(initial["packs"]) == 10
         assert all(pack["builtin"] and pack["installed"] for pack in initial["packs"])
         assert initial["selected"] == "eg-oreo"
+        assert initial["releaseEnabled"] is True
+        released = command("release-sounds", "off")
+        assert released["releaseEnabled"] is False and released["releaseSounds"] is True
+        assert released["selected"] == initial["selected"] and released["keyboards"] == 0
+        assert not command("release-sounds", "invalid", success=False)["ok"]
+        assert command("release-sounds", "on")["releaseEnabled"] is True
         assert command("favorite", "eg-oreo", "on")["favorites"] == ["eg-oreo"]
         assert command("favorite", "eg-oreo", "on")["favorites"] == ["eg-oreo"]
         assert not command("favorite", "eg-oreo", "invalid", success=False)["ok"]

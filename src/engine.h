@@ -24,6 +24,7 @@ private:
     QString lastError;
     bool enabled = false;
     bool active = false;
+    bool releaseEnabled = true;
     int volume = 100;
     Keyboard keyboard;
     Packs packs;

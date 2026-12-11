@@ -32,6 +32,7 @@
   "audioReady": "Audio stream connected",
   "audioIdle": "Audio stream inactive",
   "releaseAvailable": "This pack includes press and release sounds.",
+  "releaseSetting": "Sound on key release",
   "pressOnly": "This pack includes press sounds only.",
   "privacyTitle": "Privacy",
   "privacyDetails": "Capture stops while disabled or the screen is locked. Keystrokes are never saved or transmitted. Sensitive fields in unlocked applications cannot be detected: switch sounds off when needed.",

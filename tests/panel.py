@@ -81,6 +81,7 @@ ShellRoot {
       } else if (root.step === 2) {
         root.widget.daemonState = {
           enabled: false, ready: false, paused: false, busy: false, volume: 55,
+          releaseEnabled: true, releaseSounds: false,
           selected: "eg-oreo", keyboardSelection: "all",
           favorites: FAVORITE_FIXTURE,
           keyboardDevices: [{id: "by-id/example-event-kbd", name: "Example keyboard"}],
@@ -128,8 +129,22 @@ ShellRoot {
           scroll.contentY = 0
         }
         if (root.step === 7) {
+          var release = root.findNamed(root.popup.loadedContent, "omonkey-release-sounds")
+          if (!release || release.enabled || !release.checked) throw new Error("Release capability guard failed")
+          release.toggled()
+          if (root.widget.controlsBusy) throw new Error("Unsupported release pack triggered a command")
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState,
+            { releaseSounds: true, releaseEnabled: false })
+          if (!release.enabled || release.checked) throw new Error("Release preference binding failed")
+          release.toggled()
+          var command = []
+          for (var child of root.widget.data)
+            if (child.command !== undefined && child.running !== undefined) command = child.command
+          if (command[command.length - 2] !== "release-sounds" || command[command.length - 1] !== "on")
+            throw new Error("Release switch sent an incorrect command")
           var audio = root.findNamed(root.popup.loadedContent, "omonkey-audio-status")
-          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { ready: true })
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState,
+            { ready: true, releaseEnabled: true })
           var online = audio.text
           root.widget.connected = false
           if (audio.text === online) throw new Error("Offline audio status still reports ready")
@@ -140,6 +155,11 @@ ShellRoot {
         win.implicitHeight = frame.height + 40
       } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12
                  || root.step === 14 || root.step === 16 || root.step === 18) {
+        if (root.step === 8) {
+          root.widget.connected = true
+          root.widget.failure = ""
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { releaseEnabled: true })
+        }
         var name = root.step === 4 ? "playback" : root.step === 6 ? "library"
           : root.step === 8 ? "settings" : root.step === 10 ? "edit" : root.step === 12 ? "confirm"
           : root.step === 14 ? "empty-favorites" : root.step === 16 ? "no-results" : "offline"

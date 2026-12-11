@@ -32,6 +32,7 @@
   "audioReady": "Flujo de audio conectado",
   "audioIdle": "Flujo de audio inactivo",
   "releaseAvailable": "Este pack incluye sonidos al pulsar y soltar las teclas.",
+  "releaseSetting": "Sonido al soltar la tecla",
   "pressOnly": "Este pack incluye sonidos únicamente al pulsar las teclas.",
   "privacyTitle": "Privacidad",
   "privacyDetails": "La captura se detiene al desactivar los sonidos o bloquear la pantalla. Las pulsaciones nunca se guardan ni transmiten. No se pueden detectar campos sensibles en aplicaciones desbloqueadas: desactiva los sonidos cuando sea necesario.",

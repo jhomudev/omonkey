@@ -13,6 +13,34 @@
 class OmonkeyTests : public QObject {
     Q_OBJECT
 private slots:
+    void releasePreferencePersists() {
+        QTemporaryDir temporary;
+        {
+            Engine engine(temporary.path());
+            QVERIFY(engine.status()["releaseEnabled"].toBool());
+            QVERIFY(engine.status()["releaseSounds"].toBool());
+            QVERIFY(engine.command({"release-sounds", "off"})["ok"].toBool());
+            QVERIFY(!engine.status()["releaseEnabled"].toBool());
+            QVERIFY(!engine.command({"release-sounds", "invalid"})["ok"].toBool());
+            QCOMPARE(engine.status()["keyboards"].toInt(), 0);
+            QVERIFY(!engine.status()["enabled"].toBool());
+        }
+        Engine restored(temporary.path());
+        QVERIFY(!restored.status()["releaseEnabled"].toBool());
+        QVERIFY(restored.command({"select", "cherrymx-blue-abs"})["ok"].toBool());
+        QVERIFY(!restored.status()["releaseEnabled"].toBool());
+        QVERIFY(restored.command({"release-sounds", "on"})["ok"].toBool());
+        QVERIFY(restored.status()["releaseEnabled"].toBool());
+    }
+    void releaseSaveFailureRollsBack() {
+        QTemporaryDir temporary;
+        QFile blocker(temporary.filePath("not-directory"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        Engine engine(blocker.fileName());
+        QVERIFY(!engine.command({"release-sounds", "off"})["ok"].toBool());
+        QVERIFY(engine.status()["releaseEnabled"].toBool());
+    }
     void favoriteRestoreIsBounded() {
         QTemporaryDir temporary;
         QJsonArray ids;
