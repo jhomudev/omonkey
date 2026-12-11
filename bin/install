@@ -24,6 +24,14 @@ if [[ -d "$plugin" && -n "$(ls -A "$plugin")" && ! -f "$plugin/.omonkey-install"
   echo "An unmanaged local.omonkey plugin already exists; move it before installing." >&2
   exit 1
 fi
+unit="$config/systemd/user/omonkey.service"
+if [[ -e "$unit" || -L "$unit" ]]; then
+  if [[ ! -f "$plugin/.omonkey-install" || ! -f "$unit" || -L "$unit" ]] ||
+      ! cmp -s systemd/omonkey.service "$unit"; then
+    echo "An unmanaged or modified omonkey.service already exists; move it before installing." >&2
+    exit 1
+  fi
+fi
 mkdir -p "$plugin/i18n" "$HOME/.local/bin" "$config/systemd/user"
 if [[ -f "$config/omarchy/shell.json" ]]; then
   cp -p "$config/omarchy/shell.json" "$config/omarchy/shell.json.omonkey-$(date +%Y%m%d%H%M%S).bak"

@@ -51,4 +51,42 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
                             env=env, capture_output=True, text=True, timeout=10)
     assert failed.returncode != 0 and "Unlock the screen" in failed.stderr, failed.stderr
     assert not config.exists()
+    # Service ownership is checked before writes or lifecycle commands, even
+    # when the plugin marker exists but the unit was replaced or linked.
+    hyprctl.write_text('#!/bin/sh\nprintf \'%s\\n\' \'{"locked":false}\'\n')
+    for name, script in {
+        "omarchy": '#!/bin/sh\nexit 0\n',
+        "systemctl": '#!/bin/sh\ntouch "$HOME/systemctl-called"\nexit 91\n',
+    }.items():
+        command = fake / name
+        command.write_text(script)
+        command.chmod(0o755)
+    for label, managed, linked in (
+        ("unmanaged", False, False),
+        ("modified", True, False),
+        ("linked", True, True),
+    ):
+        home = Path(tmp) / label
+        config = home / ".config"
+        unit = config / "systemd/user/omonkey.service"
+        unit.parent.mkdir(parents=True)
+        original = b"[Service]\nExecStart=/unrelated/service\n"
+        if linked:
+            external = home / "external.service"
+            external.write_bytes(original)
+            unit.symlink_to(external)
+        else:
+            unit.write_bytes(original)
+        plugin = config / "omarchy/plugins/local.omonkey"
+        if managed:
+            plugin.mkdir(parents=True)
+            (plugin / ".omonkey-install").touch()
+        env.update(HOME=str(home), XDG_CONFIG_HOME=str(config))
+        failed = subprocess.run(["bash", str(root / "bin/install"), "--prebuilt"],
+                                env=env, capture_output=True, text=True, timeout=10)
+        assert failed.returncode != 0 and "omonkey.service already exists" in failed.stderr, failed.stderr
+        assert unit.read_bytes() == original and unit.is_symlink() == linked
+        assert not (home / ".local").exists(), label
+        assert not (home / "systemctl-called").exists(), label
+        assert not (plugin / "Panel.qml").exists(), label
 print("Release bundle: checksum, contents, executable and installer arguments passed")
