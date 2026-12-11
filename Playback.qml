@@ -38,10 +38,11 @@ ColumnLayout {
     columnSpacing: Style.space(8)
     rowSpacing: Style.space(8)
     Repeater {
-      model: Model.favoritePacks(view.controller.daemonState).slice(0, 4)
+      model: Model.favoritePacks(JSON.parse(view.controller.librarySnapshot)).slice(0, 4)
       delegate: OmonkeyButton {
         id: favorite
         required property var modelData
+        objectName: "omonkey-favorite-" + modelData.id
         selected: modelData.id === view.controller.daemonState.selected
         Layout.fillWidth: true
         Layout.preferredWidth: 1

@@ -32,7 +32,9 @@ Panel {
   readonly property string librarySnapshot: JSON.stringify({
     packs: daemonState.packs || [], favorites: daemonState.favorites || []
   })
-  readonly property bool controlsBusy: !connected || control.running
+  property bool statusRequest: false
+  property var pendingCommand: null
+  readonly property bool controlsBusy: !connected || (control.running && !statusRequest) || pendingCommand !== null
   readonly property bool sounding: connected && daemonState.enabled === true && daemonState.ready === true
     && daemonState.captureActive === true && !daemonState.paused
   readonly property string executable: Quickshell.env("HOME") + "/.local/bin/omonkey"
@@ -70,7 +72,13 @@ Panel {
     function toggleSounds(): void { root.toggleSounds() }
   }
   function run(args) {
-    if (control.running) return
+    if (control.running) {
+      // A click during a read-only poll must not be discarded.
+      if (statusRequest && args[0] !== "status" && pendingCommand === null)
+        pendingCommand = args.slice()
+      return
+    }
+    statusRequest = args[0] === "status"
     control.command = [executable].concat(args)
     control.running = true
   }
@@ -99,7 +107,7 @@ Panel {
     run(["toggle"])
   }
   function changeVolume(value) {
-    if (control.running || !connected) return
+    if (controlsBusy) return
     var percent = Math.max(0, Math.min(100, Math.round(value)))
     daemonState = Object.assign({}, daemonState, { volume: percent })
     run(["volume", String(percent)])
@@ -121,6 +129,13 @@ Panel {
     }
     onExited: function(code, status) {
       if (code !== 0 && !root.failure) root.failure = strings.t("offline")
+      if (root.pendingCommand !== null) {
+        Qt.callLater(function() {
+          var args = root.pendingCommand
+          root.pendingCommand = null
+          root.run(args)
+        })
+      }
       if (root.pendingToggle) {
         root.pendingToggle = false
         Qt.callLater(root.toggleSounds)

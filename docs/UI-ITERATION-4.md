@@ -44,3 +44,16 @@ the original native color binding.
 Regression checks wait for the actual rendered hover color, verify restoration
 to secondary styling, and capture a ninth `playback-hover` state. The harness
 reports QML failures immediately rather than concealing them behind a timeout.
+
+## Polling flicker correction
+
+Read-only status requests no longer mark controls busy. A user command arriving
+during a poll is queued until the process exits, preserving serialized commands
+and real action/offline guards. Favorite delegates now depend on the stable
+library snapshot rather than the complete daemon state, so unchanged favorites
+are not recreated on every status update.
+
+The isolated harness uses a delayed fake executable, checks enabled/opacity and
+delegate identity during polling, and verifies that a queued selection actually
+runs. It never invokes the installed daemon. This addresses Omonkey's polling
+paths; it does not establish a cause for similar symptoms in other applications.

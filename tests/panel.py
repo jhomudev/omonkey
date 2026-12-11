@@ -28,8 +28,12 @@ with tempfile.TemporaryDirectory(prefix="omonkey-panel-", dir="/tmp/opencode") a
     source = Path("Panel.qml").read_text()
     executable = 'Quickshell.env("HOME") + "/.local/bin/omonkey"'
     assert executable in source
-    # Only status is requested; /usr/bin/true cannot touch any Omonkey state.
-    (plugin / "Panel.qml").write_text(source.replace(executable, '"/usr/bin/true"'))
+    # Isolated delayed commands expose polling/click races without using the daemon.
+    fake = work / "fake-omonkey"
+    command_log = work / "commands"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{command_log}"\nsleep 0.12\n')
+    fake.chmod(0o700)
+    (plugin / "Panel.qml").write_text(source.replace(executable, json.dumps(str(fake))))
     template = r'''
 import QtQuick
 import Quickshell
@@ -43,6 +47,7 @@ ShellRoot {
   property int step: 0
   property int accessiblePresses: 0
   property var hierarchyProbe: null
+  property var favoriteProbe: null
   function contrast(a, b) {
     function luminance(c) {
       var channels = [c.r, c.g, c.b].map(function(v) {
@@ -107,6 +112,20 @@ ShellRoot {
         content.width = frame.width
       } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11
                  || root.step === 13 || root.step === 15 || root.step === 17 || root.step === 19) {
+        if (root.step === 3) {
+          root.favoriteProbe = root.findNamed(root.popup.loadedContent, "omonkey-favorite-eg-oreo")
+          if (!root.favoriteProbe) throw new Error("Favorite probe missing")
+          root.favoriteProbe.hasCursor = true
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { volume: 56 })
+          if (root.findNamed(root.popup.loadedContent, "omonkey-favorite-eg-oreo") !== root.favoriteProbe)
+            throw new Error("Status update recreated favorite delegate")
+          root.widget.refresh()
+          if (root.widget.controlsBusy || !root.favoriteProbe.enabled || root.favoriteProbe.opacity !== 1)
+            throw new Error("Status poll disabled or dimmed favorite")
+          root.widget.run(["select", "eg-oreo"])
+          if (!root.widget.controlsBusy || root.widget.pendingCommand === null)
+            throw new Error("Click during status poll was not queued")
+        }
         if (root.step === 5) {
           var library = root.findNamed(root.popup.loadedContent, "omonkey-library")
           if (!library || library.results.length !== 11) throw new Error("Library model missing")
@@ -196,6 +215,14 @@ ShellRoot {
         win.implicitHeight = frame.height + 40
       } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12
                  || root.step === 14 || root.step === 16 || root.step === 18 || root.step === 20) {
+        if (root.step === 4) {
+          if (root.widget.pendingCommand !== null) throw new Error("Queued click did not drain")
+          root.widget.connected = true
+          root.widget.failure = ""
+          if (root.findNamed(root.popup.loadedContent, "omonkey-favorite-eg-oreo") !== root.favoriteProbe)
+            throw new Error("Favorite identity changed after polling")
+          root.favoriteProbe.hasCursor = false
+        }
         if (root.step === 6) {
           if (root.hierarchyProbe.color.toString() !== root.hierarchyProbe.primaryFill.toString())
             throw new Error("Rendered primary hover lost its filled color")
@@ -269,6 +296,7 @@ ShellRoot {
         raise AssertionError((error.stdout or b"").decode() + (error.stderr or b"").decode()) from error
     log = result.stdout + result.stderr
     assert "PANEL_RENDER_OK" in log, log
+    assert "select eg-oreo" in command_log.read_text().splitlines(), "Queued click was lost"
     problems = [line for line in log.splitlines()
                 if ("WARN" in line or "ERROR" in line) and (str(plugin) in line or "shell.qml" in line)]
     assert not problems, "\n".join(problems)
