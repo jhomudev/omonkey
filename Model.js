@@ -54,3 +54,20 @@ function keyboards(state, allLabel, missingLabel) {
     options.push({ value: selected, label: plainLabel(missingLabel) })
   return options
 }
+
+function isFavorite(state, id) {
+  return (state.favorites || []).indexOf(id) !== -1
+}
+
+function favoritePacks(state) {
+  return (state.favorites || []).map(function(id) { return pack(state, id) })
+    .filter(function(item) { return item && item.installed === true })
+}
+
+function searchPacks(state, query, favoritesOnly) {
+  var term = String(query || "").trim().toLocaleLowerCase()
+  return (state.packs || []).filter(function(item) {
+    return item.installed === true && (!favoritesOnly || isFavorite(state, item.id))
+      && String(item.name || "").toLocaleLowerCase().indexOf(term) !== -1
+  })
+}

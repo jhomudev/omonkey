@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
         assert len(initial["packs"]) == 10
         assert all(pack["builtin"] and pack["installed"] for pack in initial["packs"])
         assert initial["selected"] == "eg-oreo"
+        assert command("favorite", "eg-oreo", "on")["favorites"] == ["eg-oreo"]
+        assert command("favorite", "eg-oreo", "on")["favorites"] == ["eg-oreo"]
+        assert not command("favorite", "eg-oreo", "invalid", success=False)["ok"]
+        assert command("favorite", "eg-oreo", "off")["favorites"] == []
         assert initial["keyboardSelection"] == "all"
         keyboard = "by-id/usb-" + "a" * 80 + "-event-kbd"
         assert command("keyboard", keyboard)["keyboardSelection"] == keyboard
@@ -166,7 +170,9 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
             command("select", selected)
             assert not command("remove", identity, success=False)["ok"], "Unknown files must survive"
             marker.unlink()
+            assert identity in command("favorite", identity, "on")["favorites"]
             removed = command("remove", identity)
+            assert identity not in removed["favorites"]
             assert removed["selected"] == selected and not base.exists()
             assert not any(row["id"] == identity for row in removed["packs"])
         print("Daemon/CLI integration: all checks passed; capture remained off")

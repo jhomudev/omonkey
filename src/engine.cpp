@@ -21,6 +21,11 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
         // Invalid saved filters fail closed instead of expanding capture to all devices.
         keyboard.select(Keyboard::validSelection(savedKeyboard) ? savedKeyboard
             : "by-id/unavailable-event-kbd");
+        for (const auto &value : state["favorites"].toArray()) {
+            const auto id = value.toString();
+            if (favorites.size() < 32 && !favorites.contains(id) && !packs.path(id).isEmpty())
+                favorites.append(id);
+        }
     }
     audio.setVolume(volume);
     previewAudio.setVolume(volume);
@@ -98,7 +103,8 @@ bool Engine::save() {
     }
     QSaveFile file(directory + "/state.json");
     const auto data = QJsonDocument(QJsonObject{{"selected", selected}, {"enabled", enabled},
-                                               {"volume", volume}, {"keyboard", keyboard.selection()}})
+                                               {"volume", volume}, {"keyboard", keyboard.selection()},
+                                               {"favorites", QJsonArray::fromStringList(favorites)}})
                           .toJson(QJsonDocument::Compact);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         lastError = "Cannot save Omonkey settings. Check disk space and permissions.";
@@ -115,7 +121,8 @@ QJsonObject Engine::status() const {
     if (enabled && session->state() == SessionLock::Unknown && error.isEmpty())
         error = "Keyboard sounds paused: waiting for compositor lock state.";
     return {{"ok", error.isEmpty()}, {"enabled", enabled}, {"ready", audio.ready()},
-            {"selected", selected}, {"volume", volume}, {"perKey", packs.perKey(selected)},
+            {"selected", selected}, {"volume", volume}, {"favorites", QJsonArray::fromStringList(favorites)},
+            {"perKey", packs.perKey(selected)},
             {"releaseSounds", packs.hasReleases(selected)},
             {"paused", enabled && session->state() != SessionLock::Unlocked},
             {"pauseReason", session->state() == SessionLock::Unlocked ? ""
@@ -161,6 +168,17 @@ QJsonObject Engine::command(const QStringList &args) {
         lastError = packs.importLocal(args.size() == 2 ? args[1] : QString());
     } else if (action == "rename" && args.size() == 3) {
         lastError = packs.rename(args[1], args[2]);
+    } else if (action == "favorite" && args.size() == 3) {
+        if (packs.path(args[1]).isEmpty()) lastError = "Sound is not installed.";
+        else if (args[2] != "on" && args[2] != "off") lastError = "Favorite must be on or off.";
+        else if (args[2] == "on" && !favorites.contains(args[1]) && favorites.size() >= 32)
+            lastError = "At most 32 favorite sounds can be saved.";
+        else {
+            const auto previous = favorites;
+            if (args[2] == "off") favorites.removeAll(args[1]);
+            else if (!favorites.contains(args[1])) favorites.append(args[1]);
+            if (!save()) favorites = previous;
+        }
     } else if (action == "keyboard" && args.size() == 2) {
         if (!Keyboard::validSelection(args[1])) lastError = "Invalid keyboard ID. Use an ID from status or all.";
         else {
@@ -171,7 +189,10 @@ QJsonObject Engine::command(const QStringList &args) {
         }
     } else if (action == "remove" && args.size() == 2) {
         if (args[1] == selected) lastError = "Select another sound before removing this pack.";
-        else lastError = packs.remove(args[1]);
+        else {
+            lastError = packs.remove(args[1]);
+            if (lastError.isEmpty() && favorites.removeAll(args[1])) save();
+        }
     } else if (action == "preview" && (args.size() == 1 || args.size() == 2)) {
         if (session->state() != SessionLock::Unlocked) {
             auto result = status();

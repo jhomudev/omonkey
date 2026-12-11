@@ -13,6 +13,57 @@
 class OmonkeyTests : public QObject {
     Q_OBJECT
 private slots:
+    void favoriteRestoreIsBounded() {
+        QTemporaryDir temporary;
+        QJsonArray ids;
+        for (int i = 0; i < 33; ++i) {
+            const auto id = "custom-favorite-" + QString::number(i);
+            const auto base = temporary.filePath("sounds/" + id);
+            QVERIFY(QDir().mkpath(base));
+            for (const auto &name : {"sound.wav", "keys.json", "pack.json"}) {
+                QFile file(base + "/" + name);
+                QVERIFY(file.open(QIODevice::WriteOnly));
+            }
+            ids.append(id);
+        }
+        ids.prepend(ids.first());
+        ids.prepend("../invalid");
+        QFile state(temporary.filePath("state.json"));
+        QVERIFY(state.open(QIODevice::WriteOnly));
+        state.write(QJsonDocument(QJsonObject{{"favorites", ids}}).toJson(QJsonDocument::Compact));
+        state.close();
+        Engine engine(temporary.path());
+        QCOMPARE(engine.status()["favorites"].toArray().size(), 32);
+        QVERIFY(!engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
+        QVERIFY(engine.command({"favorite", "custom-favorite-0", "off"})["ok"].toBool());
+        QVERIFY(engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
+    }
+    void favoritePersistenceAndValidation() {
+        QTemporaryDir temporary;
+        {
+            Engine engine(temporary.path());
+            QVERIFY(engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
+            QVERIFY(engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
+            QCOMPARE(engine.status()["favorites"].toArray().size(), 1);
+            QVERIFY(!engine.command({"favorite", "../bad", "on"})["ok"].toBool());
+            QVERIFY(!engine.command({"favorite", "eg-oreo", "maybe"})["ok"].toBool());
+            QCOMPARE(engine.status()["selected"].toString(), QString("eg-oreo"));
+            QCOMPARE(engine.status()["keyboards"].toInt(), 0);
+        }
+        Engine restored(temporary.path());
+        QCOMPARE(restored.status()["favorites"].toArray().first().toString(), QString("eg-oreo"));
+        QVERIFY(restored.command({"favorite", "eg-oreo", "off"})["ok"].toBool());
+        QVERIFY(restored.status()["favorites"].toArray().isEmpty());
+    }
+    void favoriteSaveFailureRollsBack() {
+        QTemporaryDir temporary;
+        QFile blocker(temporary.filePath("not-directory"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        Engine engine(blocker.fileName());
+        QVERIFY(!engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
+        QVERIFY(engine.status()["favorites"].toArray().isEmpty());
+    }
     void keyboardIdentityAndDiscovery() {
         QVERIFY(Keyboard::validSelection("all"));
         QVERIFY(Keyboard::validSelection("by-id/usb-example-event-kbd"));

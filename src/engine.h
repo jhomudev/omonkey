@@ -20,6 +20,7 @@ private:
     bool save();
     QString directory;
     QString selected = "eg-oreo";
+    QStringList favorites;
     QString lastError;
     bool enabled = false;
     bool active = false;
