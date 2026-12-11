@@ -250,6 +250,7 @@ open; CLI changes are reflected when it is next opened.
 
 ```sh
 ./bin/test                     # Unit, mixer, UI model, IPC, manifest checks
+python3 tests/panel.py          # Optional: isolated popup renders; unlocked Hyprland required
 python3 tests/bundled.py       # Source hashes and exact PCM comparison for all ten packs
 python3 tests/shortcut.py      # Conflict/ownership/removal regression checks
 ./bin/test-lock                # Optional: real capture/audio against a mock lock server

@@ -88,7 +88,13 @@ exit code. Expected output: exactly the 39 `missing-property` warnings above.
   commands. A separate plain-Qt replica (Loader in another file, `Bound`
   content, required-property delegate) verified outer-ID resolution and
   delegate `modelData` delivery under both behaviours.
+- `python3 tests/panel.py` now provides a repeatable isolated render of the
+  actual lazy content in playback, library and removal-confirmation states.
+  It replaces only the executable path in a temporary copy with `/usr/bin/true`,
+  never opens the real popup or contacts the installed daemon, and saves captures
+  under `/tmp/opencode/omonkey-panel/`. Run only in an unlocked Hyprland session.
+  These renders were checked on Omarchy 4.6.1 / Qt 6.12.1 without plugin QML errors.
 - Not tested: pointer/keyboard interaction with the popup controls (toggle,
   slider keys/drag, preview/import/download buttons), RTL mirroring, and the
-  delegate download click with real pack data. Those paths are unchanged
-  except for the renamed property, qualifying, and `Bound` scoping.
+  delegate download click with real pack data. Rendering verifies construction
+  and bindings, not real pointer/keyboard interaction.
