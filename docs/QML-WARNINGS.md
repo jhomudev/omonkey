@@ -91,7 +91,7 @@ exit code. Expected output: exactly the 28 `missing-property` warnings above.
   delegate `modelData` delivery under both behaviours.
 - `python3 tests/panel.py` now provides a repeatable isolated render of the
   actual lazy content in playback, library, settings, editing, removal confirmation,
-  empty-favorites, no-results and offline states.
+  empty-favorites, no-results, offline and primary-hover states.
   It replaces only the executable path in a temporary copy with `/usr/bin/true`,
   never opens the real popup or contacts the installed daemon, and saves captures
   under `/tmp/opencode/omonkey-panel/`. Run only in an unlocked Hyprland session.

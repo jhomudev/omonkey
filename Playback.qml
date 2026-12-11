@@ -93,6 +93,7 @@ ColumnLayout {
     OmonkeyButton {
       Layout.fillWidth: true
       importance: "primary"
+      objectName: "omonkey-primary-preview"
       text: view.labels.t("preview")
       focusable: true
       enabled: !view.controller.controlsBusy && !view.controller.daemonState.paused

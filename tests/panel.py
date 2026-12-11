@@ -42,6 +42,7 @@ ShellRoot {
   property var popup
   property int step: 0
   property int accessiblePresses: 0
+  property var hierarchyProbe: null
   function contrast(a, b) {
     function luminance(c) {
       var channels = [c.r, c.g, c.b].map(function(v) {
@@ -79,6 +80,7 @@ ShellRoot {
   Timer {
     interval: 400; running: true; repeat: true
     onTriggered: {
+      try {
       if (root.step === 0) {
         var component = Qt.createComponent(PLUGIN_URL)
         if (component.status !== Component.Ready) throw new Error(component.errorString())
@@ -104,7 +106,7 @@ ShellRoot {
         content.parent = frame
         content.width = frame.width
       } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11
-                 || root.step === 13 || root.step === 15 || root.step === 17) {
+                 || root.step === 13 || root.step === 15 || root.step === 17 || root.step === 19) {
         if (root.step === 5) {
           var library = root.findNamed(root.popup.loadedContent, "omonkey-library")
           if (!library || library.results.length !== 11) throw new Error("Library model missing")
@@ -126,7 +128,12 @@ ShellRoot {
           if (contrast(probe.foreground, probe.background) < 4.5) throw new Error("Primary contrast failed")
           if (probe.background.toString() !== Commons.Color.accent.toString()) throw new Error("Primary ignores theme accent")
           probe.hasCursor = true
-          if (probe.foreground.toString() !== Commons.Color.popups.text.toString()) throw new Error("Native hover palette lost")
+          var baseBrightness = probe.actionColor.r + probe.actionColor.g + probe.actionColor.b
+          var hoverBrightness = probe.primaryFill.r + probe.primaryFill.g + probe.primaryFill.b
+          if (baseBrightness < 2.999 && hoverBrightness <= baseBrightness) throw new Error("Primary hover did not brighten")
+          if (Math.abs(probe.primaryFill.hsvHue - probe.actionColor.hsvHue) > 0.01) throw new Error("Primary hover changed hue")
+          if (probe.primaryFill.a !== probe.actionColor.a) throw new Error("Primary hover changed alpha")
+          if (contrast(probe.foreground, probe.primaryFill) < 4.5) throw new Error("Primary hover contrast failed")
           probe.hasCursor = false
           probe.destructive = true
           if (probe.background.toString() !== Commons.Color.urgent.toString()) throw new Error("Destructive ignores semantic color")
@@ -143,7 +150,10 @@ ShellRoot {
           probe.Accessible.pressAction()
           if (root.accessiblePresses !== 1) throw new Error("Accessible press ignores enabled state")
           if (probe.opacity >= 1) throw new Error("Disabled styling missing")
-          probe.destroy()
+          probe.enabled = true
+          probe.importance = "primary"
+          probe.hasCursor = true
+          root.hierarchyProbe = probe
           var content = root.popup.loadedContent
           var scroll = root.findNamed(content, "omonkey-scroll")
           var action = root.findNamed(library, "omonkey-import")
@@ -154,6 +164,12 @@ ShellRoot {
           scroll.contentY = 0
         }
         if (root.step === 7) {
+          if (root.hierarchyProbe.color.toString() !== root.hierarchyProbe.background.toString())
+            throw new Error("Native color binding was not restored: " + root.hierarchyProbe.color
+              + " vs " + root.hierarchyProbe.background + "; hot=" + root.hierarchyProbe.hot
+              + "; focus=" + root.hierarchyProbe.activeFocus + "; selected=" + root.hierarchyProbe.selected)
+          root.hierarchyProbe.destroy()
+          root.hierarchyProbe = null
           var release = root.findNamed(root.popup.loadedContent, "omonkey-release-sounds")
           if (!release || release.enabled || !release.checked) throw new Error("Release capability guard failed")
           release.toggled()
@@ -179,7 +195,13 @@ ShellRoot {
         frame.height = root.popup.loadedContent.implicitHeight
         win.implicitHeight = frame.height + 40
       } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12
-                 || root.step === 14 || root.step === 16 || root.step === 18) {
+                 || root.step === 14 || root.step === 16 || root.step === 18 || root.step === 20) {
+        if (root.step === 6) {
+          if (root.hierarchyProbe.color.toString() !== root.hierarchyProbe.primaryFill.toString())
+            throw new Error("Rendered primary hover lost its filled color")
+          root.hierarchyProbe.importance = "secondary"
+          root.hierarchyProbe.hasCursor = false
+        }
         if (root.step === 8) {
           root.widget.connected = true
           root.widget.failure = ""
@@ -187,7 +209,8 @@ ShellRoot {
         }
         var name = root.step === 4 ? "playback" : root.step === 6 ? "library"
           : root.step === 8 ? "settings" : root.step === 10 ? "edit" : root.step === 12 ? "confirm"
-          : root.step === 14 ? "empty-favorites" : root.step === 16 ? "no-results" : "offline"
+          : root.step === 14 ? "empty-favorites" : root.step === 16 ? "no-results"
+          : root.step === 18 ? "offline" : "playback-hover"
         frame.grabToImage(function(result) {
           result.saveToFile(OUTPUT + "/" + name + ".png")
           if (name === "playback") root.widget.navigate("library")
@@ -207,13 +230,22 @@ ShellRoot {
             root.widget.connected = false
             root.widget.failure = "Omonkey is unavailable."
             root.widget.navigate("settings")
+          } else if (name === "offline") {
+            root.widget.connected = true
+            root.widget.failure = ""
+            root.widget.navigate("playback")
+            root.findNamed(root.popup.loadedContent, "omonkey-primary-preview").hasCursor = true
           }
         })
-      } else if (root.step === 19) {
+      } else if (root.step === 21) {
         console.log("PANEL_RENDER_OK")
         Qt.quit()
       }
       root.step++
+      } catch (error) {
+        console.log("PANEL_ERROR " + error)
+        Qt.quit()
+      }
     }
   }
 }
@@ -230,13 +262,16 @@ ShellRoot {
     template = template.replace("OUTPUT", json.dumps(str(output)))
     (config / "shell.qml").write_text(template)
     env = dict(os.environ, QT_QPA_PLATFORMTHEME="", QT_STYLE_OVERRIDE="")
-    result = subprocess.run(["quickshell", "-p", str(config), "--no-color"],
-                            env=env, capture_output=True, text=True, timeout=15)
+    try:
+        result = subprocess.run(["quickshell", "-p", str(config), "--no-color"],
+                                env=env, capture_output=True, text=True, timeout=15)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError((error.stdout or b"").decode() + (error.stderr or b"").decode()) from error
     log = result.stdout + result.stderr
     assert "PANEL_RENDER_OK" in log, log
     problems = [line for line in log.splitlines()
                 if ("WARN" in line or "ERROR" in line) and (str(plugin) in line or "shell.qml" in line)]
     assert not problems, "\n".join(problems)
-    for name in ("playback", "library", "settings", "edit", "confirm", "empty-favorites", "no-results", "offline"):
+    for name in ("playback", "library", "settings", "edit", "confirm", "empty-favorites", "no-results", "offline", "playback-hover"):
         assert (output / f"{name}.png").is_file()
     print(f"Isolated lazy panel rendered without plugin QML errors: {output}")

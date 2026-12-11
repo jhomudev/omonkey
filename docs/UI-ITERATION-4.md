@@ -31,3 +31,16 @@ contrast and accessibility checks passed, along with 42 Qt tests, 33 model
 assertions, CLI integration and the mechanical design scan. Lint has 28
 classified static-limit warnings: three additional references to existing
 upstream token groups, with no new warning category.
+
+## Hover correction
+
+User feedback found the inherited native hover fill replaced the primary accent
+with a dark/transparent surface. Filled actions now own their color through a
+conditional QML state: retain the semantic hue/alpha and apply `Qt.lighter(1.12)`
+while hovered. Foreground contrast follows the resulting fill. Native border,
+focus indication and press motion remain; leaving primary importance restores
+the original native color binding.
+
+Regression checks wait for the actual rendered hover color, verify restoration
+to secondary styling, and capture a ninth `playback-hover` state. The harness
+reports QML failures immediately rather than concealing them behind a timeout.

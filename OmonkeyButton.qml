@@ -9,15 +9,21 @@ Ui.Button {
   property string importance: "quiet"
   property bool destructive: false
   readonly property color actionColor: destructive ? Commons.Color.urgent : Commons.Color.accent
-  readonly property bool restingPrimary: importance === "primary" && !hot && !activeFocus && !selected
+  readonly property color primaryFill: Qt.lighter(actionColor, enabled && hot ? 1.12 : 1.0)
   accent: actionColor
   background: importance === "primary" ? actionColor
     : importance === "secondary" ? Commons.Util.alpha(Commons.Color.popups.text, 0.07) : "transparent"
-  foreground: restingPrimary ? Model.accentInk(actionColor.r, actionColor.g, actionColor.b)
+  foreground: importance === "primary" ? Model.accentInk(primaryFill.r, primaryFill.g, primaryFill.b)
     : destructive ? Commons.Color.urgent : Commons.Color.popups.text
   bordered: importance === "secondary"
   verticalPadding: importance === "primary" ? Style.space(10) : Style.spacing.controlPaddingY
   opacity: enabled ? 1 : 0.5
+  // Filled actions must not inherit the native transparent hover fill.
+  states: State {
+    name: "filled"
+    when: button.importance === "primary"
+    PropertyChanges { button.color: button.primaryFill }
+  }
   focusable: true
   Accessible.role: Accessible.Button
   Accessible.name: tooltipText || text

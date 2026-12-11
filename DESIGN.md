@@ -27,7 +27,10 @@ The supplied reference images guide hierarchy and navigation, not a fixed skin.
   press action while preserving native interaction behavior.
 - Button hierarchy is explicit: `primary` uses the live theme accent, contrasting
   ink and larger vertical padding; `secondary` uses a neutral tint and border;
-  `quiet` has no resting fill/border. Keep native hover, focus and press states.
+  `quiet` has no resting fill/border. Primary surfaces retain their color and
+  brighten by 12% on hover, never switching to a transparent native fill.
+  Keep native borders, focus indication and press motion; other levels retain
+  native fills.
 - Destructive intent is independent of importance and uses the theme's urgent
   color. Removal stays quiet until confirmation; confirmation is the only
   prominent destructive action and Save becomes secondary during that step.
