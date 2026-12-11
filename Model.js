@@ -32,3 +32,25 @@ function available(state) {
     return pack.installed === false || pack.upgradeAvailable === true
   })
 }
+
+function imported(state) {
+  return installed({ packs: (state.packs || []).filter(function(pack) {
+    return pack.imported === true
+  }) })
+}
+
+function pack(state, id) {
+  return (state.packs || []).find(function(item) { return item.id === id }) || null
+}
+
+function keyboards(state, allLabel, missingLabel) {
+  var options = [{ value: "all", label: plainLabel(allLabel) }]
+  var devices = state.keyboardDevices || []
+  devices.forEach(function(device) {
+    options.push({ value: device.id, label: plainLabel(device.name) })
+  })
+  var selected = state.keyboardSelection || "all"
+  if (!options.some(function(option) { return option.value === selected }))
+    options.push({ value: selected, label: plainLabel(missingLabel) })
+  return options
+}

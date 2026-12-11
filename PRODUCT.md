@@ -37,7 +37,11 @@ community packs can then be imported into Omonkey. No embedded online catalog.
 - Automatically pause keyboard capture/audio while locked or lock state is
   unknown; resume only if the user's saved enable preference remains on.
 - Local import of compatible Mechvibes packs from ZIP files or extracted configs.
-- Additional features are outside this MVP.
+- Imported-pack management: local display names, preview without changing playback,
+  and confirmed removal of non-selected imported packs; built-ins stay protected.
+- Persistent single-keyboard filtering through stable udev aliases, with no fallback
+  to other keyboards when the selected device is unavailable.
+- Offline binary installation bundles for Arch Linux / Omarchy on x86_64.
 
 ## Brand Commitments
 

@@ -3,7 +3,7 @@
 
 The plugin-owned defects (a QQuickItem `state` shadow, an unqualified
 ShellIpc alias, block-scope loop vars, and delegate `modelData` access)
-must stay fixed. The 35 remaining `missing-property` warnings are known
+must stay fixed. The 39 remaining `missing-property` warnings are known
 static-typing limits of the installed Omarchy shell: `Commons.Color.popups`,
 `Style.font`, and `Style.spacing` are typed as generic QtObject, and
 `panel.loadedContent.adjustingVolume` targets the lazily loaded content
@@ -66,7 +66,7 @@ if qmllint and shell.is_dir():
     warnings = [line for line in output.splitlines() if line.startswith("Warning:")]
     categories = set(re.findall(r"\[([a-z-]+)\]", output))
     assert categories <= {"missing-property"}, f"unexpected lint categories: {sorted(categories)}"
-    assert len(warnings) == 35, f"expected 35 documented missing-property warnings, got {len(warnings)}"
-    print("QML warnings: source assertions passed; lint residual is 35 missing-property (34 generic-object tokens, 1 loadedContent)")
+    assert len(warnings) == 39, f"expected 39 documented missing-property warnings, got {len(warnings)}"
+    print("QML warnings: source assertions passed; lint residual is 39 missing-property (38 generic-object tokens, 1 loadedContent)")
 else:
     print("QML warnings: source assertions passed; qmllint lint check skipped (tool or Omarchy shell not found)")

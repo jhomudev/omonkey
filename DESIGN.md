@@ -9,6 +9,12 @@ independent application identity.
 - One column at 400 scaled pixels: keyboard mark, title/status and switch;
   installed-sound picker and accented preview; Omonkey-only volume slider;
   import/download actions, error/retry when needed, privacy note.
+- A native keyboard picker filters capture. Imported-pack management replaces
+  playback controls in the same panel rather than making the popup taller:
+  library selector, preview, name field, save, and inline remove confirmation.
+- The name field retains drafts across status refreshes; the status timer pauses
+  while typing. Removal requires a second explicit action, offers Cancel, and
+  stays disabled for the current playback pack.
 - Reuse the bar's keyboard mark in a softly tinted header tile. A status dot
   accompanies readable status text; accent means connected, enabled, ready,
   and not paused. Shared separators distinguish playback from library actions.

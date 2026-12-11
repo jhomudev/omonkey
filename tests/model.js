@@ -25,4 +25,20 @@ assert.equal(model.accentInk(1, 1, 1), "#000000")
 assert.equal(model.accentInk(0, 0, 0), "#ffffff")
 assert.equal(model.accentInk(0, 0, 1), "#ffffff")
 assert.equal(model.accentInk(1, 1, 0), "#000000")
-console.log("UI model: 12 assertions passed")
+const library = { packs: [
+  { id: "builtin", installed: true },
+  { id: "custom-a", installed: true, imported: true, name: "<img src=x>" }
+] }
+assert.equal(model.imported(library).length, 1)
+assert.equal(model.imported(library)[0].label, "&lt;img src=x&gt;")
+assert.equal(model.pack(library, "custom-a").name, "<img src=x>")
+assert.equal(model.pack(library, "missing"), null)
+const devices = model.keyboards({
+  keyboardDevices: [{ id: "by-id/a-event-kbd", name: "<img src=x>" }],
+  keyboardSelection: "by-id/missing-event-kbd"
+}, "All keyboards", "Unavailable <keyboard>")
+assert.equal(devices.length, 3)
+assert.equal(devices[0].value, "all")
+assert.equal(devices[1].label, "&lt;img src=x&gt;")
+assert.equal(devices[2].label, "Unavailable &lt;keyboard&gt;")
+console.log("UI model: 20 assertions passed")

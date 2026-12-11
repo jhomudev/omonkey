@@ -37,19 +37,24 @@ Evaluated on Omarchy 4.6.0-1 with Qt/qmllint 6.12.1 at release 0.1.1 code
   forbid outer IDs; it makes their resolution deterministic. No name clashes
   between outer IDs and inner properties were found in this file.
 
-## Residual: 35 `missing-property` warnings (known static limits)
+## Current residual: 39 `missing-property` warnings (known static limits)
+
+The library controls add four references to the same generic token groups:
+two `popups.text`, one `font.family`, and one `font.caption`. Re-evaluated on
+Omarchy 4.6.1 / Qt 6.12.1; no other warning category is present. The historical
+table above describes the original 0.1.1 fix.
 
 These warnings are not suppressed and no repo-wide lint disable was added.
 
-- 34 are upstream generic-object tokens: `Commons.Color.popups.*` (16 `text`),
-  `Style.font.*` (8 `family`, 5 `caption`, 2 `body`, 1 `title`, 1 `icon`), and
+- 38 are upstream generic-object tokens: `Commons.Color.popups.*` (18 `text`),
+  `Style.font.*` (9 `family`, 6 `caption`, 2 `body`, 1 `title`, 1 `icon`), and
   `Style.spacing.controlHeight` (1). At runtime they exist: `Color.qml` defines
   `popups` as a `QtObject` with `text`/`background`/`border`, and `Style.qml`
   defines `font` and `spacing` as `QtObject` token groups. qmllint types them
   as plain `QObject`, so member access looks missing.
 - 1 is `panel.loadedContent.adjustingVolume`. `KeyboardPanel.loadedContent`
   is typed `Item`; the plugin's lazily loaded content root declares
-  `property bool adjustingVolume: volumeSlider.dragging`, and the timer reads
+  `property bool adjustingVolume: volumeSlider.dragging || packName.activeFocus`, and the timer reads
   it only behind `panel.loadedContent &&`. Built-in panels use the same
   `loadedContent.<member>` pattern, and the installed shell's `.qmllint.ini`
   disables these same categories for its own tree.
@@ -67,7 +72,7 @@ ln -s /usr/share/omarchy/shell "$LINT_ROOT/qs"   # $OMARCHY_PATH/shell on your s
 ```
 
 qmllint exits 0 by default even with warnings, so judge the output, not the
-exit code. Expected output: exactly the 35 `missing-property` warnings above.
+exit code. Expected output: exactly the 39 `missing-property` warnings above.
 
 ## Runtime validation and its limits
 

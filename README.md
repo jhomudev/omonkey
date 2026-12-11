@@ -100,6 +100,13 @@ by the error out of Omonkey's `sounds` directory, then retry to install a fresh 
 Changing the source configuration (including its name or metadata) or referenced
 audio creates a separate pack rather than updating the previous one.
 
+**Manage imported sounds** opens a separate library view. Preview a pack without
+changing playback, give it a local display name, or remove it with confirmation.
+Select another playback sound before removing the selected pack. Built-in packs
+cannot be renamed or removed. Removal refuses unexpected files or symbolic links;
+move such folders manually instead. Renaming never edits source metadata, so an
+identical reimport still deduplicates. Local names are remembered for reimports.
+
 Bundled audio and metadata come from a pinned Mechvibes commit. The build checks
 their SHA-256 hashes and converts the original OGG recordings to mono 48 kHz PCM.
 The binary embeds the audio and original key mappings; nothing is downloaded on
@@ -176,6 +183,22 @@ Control commands return JSON (also accepting `--json`) and exit 0 on success
 or 1 on failure. Import with a path waits for conversion; the panel's file chooser
 imports asynchronously. Inspect `busy` and `error` with `status`.
 `ready` means the audio stream has connected, not measured latency.
+
+Replace `custom-example` with the pack's actual ID from `status`.
+
+### Choose a keyboard
+
+The **Keyboard** picker defaults to **All keyboards**. Select one physical
+keyboard to ignore the others. The choice persists using a stable udev `by-id`
+alias (or `by-path` when no `by-id` alias exists), not an unstable `eventN` number.
+Devices without either alias remain available only through **All keyboards**.
+
+Discovery reads device metadata, never opens keyboard event descriptors.
+Capture remains off while disabled or locked. An unavailable selected keyboard
+is never replaced with another: while enabled, Omonkey waits for it to reconnect.
+`by-path` identifies the connection port, so moving a device may require choosing
+it again. CLI: `omonkey keyboard by-id/usb-example-event-kbd`; use the actual
+`keyboardDevices[].id` reported by `status`, or `omonkey keyboard all` to reset.
 
 ## Privacy and permissions
 

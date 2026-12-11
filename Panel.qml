@@ -20,7 +20,13 @@ Panel {
   property bool pendingToggle: false
   property string failure: ""
   property string browserFailure: ""
-  readonly property bool sounding: connected && daemonState.enabled === true && daemonState.ready === true && !daemonState.paused
+  property bool libraryOpen: false
+  property string libraryId: ""
+  property string renameDraft: ""
+  property bool confirmRemoval: false
+  readonly property var libraryPack: Model.pack(daemonState, libraryId)
+  readonly property bool sounding: connected && daemonState.enabled === true && daemonState.ready === true
+    && daemonState.captureActive === true && !daemonState.paused
   readonly property string executable: Quickshell.env("HOME") + "/.local/bin/omonkey"
 
   component KeyboardMark: Canvas {
@@ -62,6 +68,11 @@ Panel {
     control.running = true
   }
   function refresh() { run(["status"]) }
+  function editPack(id) {
+    libraryId = id
+    renameDraft = libraryPack ? libraryPack.name : ""
+    confirmRemoval = false
+  }
   function toggleSounds() {
     if (control.running) { pendingToggle = !pendingToggle; return }
     run(["toggle"])
@@ -83,6 +94,7 @@ Panel {
         root.connected = parsed !== null
         if (parsed) {
           root.daemonState = parsed
+          if (Model.imported(parsed).length === 0) root.libraryOpen = false
           root.failure = typeof parsed.error === "string" ? parsed.error : ""
         } else root.failure = strings.t("offline")
       }
@@ -128,7 +140,7 @@ Panel {
     contentWidth: panel.fittedContentWidth(Style.space(400))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
     content: FocusScope {
-      property bool adjustingVolume: volumeSlider.dragging
+      property bool adjustingVolume: volumeSlider.dragging || packName.activeFocus
       implicitHeight: column.implicitHeight
       Keys.onEscapePressed: root.close()
       ColumnLayout {
@@ -205,7 +217,19 @@ Panel {
           foreground: Commons.Color.popups.text
         }
 
+        Dropdown {
+          Layout.fillWidth: true
+          visible: !root.libraryOpen
+          label: strings.t("keyboard")
+          options: Model.keyboards(root.daemonState, strings.t("allKeyboards"),
+            strings.t("missingKeyboard").arg(root.daemonState.keyboardSelection || ""))
+          value: root.daemonState.keyboardSelection || "all"
+          enabled: root.connected && !control.running
+          onChanged: function(value) { root.run(["keyboard", value]) }
+        }
+
         RowLayout {
+          visible: !root.libraryOpen
           Layout.fillWidth: true
           spacing: Style.space(8)
           Dropdown {
@@ -289,6 +313,7 @@ Panel {
           }
         }
         Button {
+          visible: !root.libraryOpen
           Layout.fillWidth: true
           Layout.topMargin: -Style.space(12)
           text: strings.t("preview")
@@ -301,6 +326,7 @@ Panel {
           onClicked: root.run(["preview"])
         }
         ColumnLayout {
+          visible: !root.libraryOpen
           Layout.fillWidth: true
           spacing: Style.space(4)
           RowLayout {
@@ -358,10 +384,12 @@ Panel {
           }
         }
         PanelSeparator {
+          visible: !root.libraryOpen
           Layout.fillWidth: true
           foreground: Commons.Color.popups.text
         }
         Button {
+          visible: !root.libraryOpen
           Layout.fillWidth: true
           text: strings.t(root.daemonState.importing ? "importing" : "importPack")
           focusable: true
@@ -369,11 +397,94 @@ Panel {
           enabled: root.connected && !control.running && !root.daemonState.busy
           onClicked: root.run(["import"])
         }
+        Button {
+          Layout.fillWidth: true
+          visible: root.libraryOpen || Model.imported(root.daemonState).length > 0
+          text: strings.t(root.libraryOpen ? "backToSounds" : "managePacks")
+          focusable: true
+          enabled: root.connected && !control.running && !root.daemonState.busy
+          onClicked: {
+            root.libraryOpen = !root.libraryOpen
+            if (root.libraryOpen) root.editPack(Model.imported(root.daemonState)[0].value)
+          }
+        }
+        ColumnLayout {
+          Layout.fillWidth: true
+          visible: root.libraryOpen
+          spacing: Style.space(8)
+          Dropdown {
+            Layout.fillWidth: true
+            label: strings.t("importedSounds")
+            options: Model.imported(root.daemonState)
+            value: root.libraryId
+            enabled: !control.running && !root.daemonState.busy
+            onChanged: function(value) { root.editPack(value) }
+          }
+          Button {
+            Layout.fillWidth: true
+            text: strings.t("preview")
+            focusable: true
+            enabled: root.libraryPack !== null && !root.daemonState.paused && !control.running
+            onClicked: root.run(["preview", root.libraryId])
+          }
+          TextField {
+            id: packName
+            Layout.fillWidth: true
+            text: root.renameDraft
+            maximumLength: 80
+            placeholderText: strings.t("packName")
+            Accessible.name: strings.t("packName")
+            foreground: Commons.Color.popups.text
+            enabled: root.libraryPack !== null && !control.running && !root.daemonState.busy
+            onTextEdited: root.renameDraft = text
+            onAccepted: if (text.trim().length > 0) root.run(["rename", root.libraryId, text])
+          }
+          Button {
+            Layout.fillWidth: true
+            text: strings.t("renamePack")
+            focusable: true
+            enabled: root.libraryPack !== null && root.renameDraft.trim().length > 0
+              && !control.running && !root.daemonState.busy
+            onClicked: root.run(["rename", root.libraryId, root.renameDraft])
+          }
+          Text {
+            Layout.fillWidth: true
+            visible: root.libraryId === root.daemonState.selected || root.confirmRemoval
+            text: strings.t(root.libraryId === root.daemonState.selected ? "removeSelected" : "removeWarning")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+          RowLayout {
+            Layout.fillWidth: true
+            Button {
+              Layout.fillWidth: true
+              text: strings.t(root.confirmRemoval ? "confirmRemove" : "removePack")
+              focusable: true
+              enabled: root.libraryPack !== null && root.libraryId !== root.daemonState.selected
+                && !control.running && !root.daemonState.busy
+              onClicked: {
+                if (root.confirmRemoval) {
+                  root.run(["remove", root.libraryId])
+                  root.confirmRemoval = false
+                } else root.confirmRemoval = true
+              }
+            }
+            Button {
+              visible: root.confirmRemoval
+              text: strings.t("cancel")
+              focusable: true
+              onClicked: root.confirmRemoval = false
+            }
+          }
+        }
 
         ColumnLayout {
           Layout.fillWidth: true
           spacing: Style.space(6)
-          visible: Model.available(root.daemonState).length > 0
+          visible: !root.libraryOpen && Model.available(root.daemonState).length > 0
           Text {
             text: strings.t(root.daemonState.downloading ? "downloading" : "more")
             textFormat: Text.PlainText
