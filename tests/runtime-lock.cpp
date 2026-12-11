@@ -14,6 +14,41 @@ class RuntimeLockTests : public QObject {
         return count;
     }
 private slots:
+    void previewDoesNotCaptureOrChangeSelection() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Unlocked);
+        Engine engine(temporary.path(), nullptr, &session);
+        QVERIFY(engine.command({"volume", "0"})["ok"].toBool());
+        const auto selected = engine.status()["selected"].toString();
+        auto state = engine.command({"preview", "cherrymx-blue-abs"});
+        QVERIFY2(state["ok"].toBool(), qPrintable(state["error"].toString()));
+        QTRY_VERIFY(engine.status()["previewReady"].toBool());
+        QCOMPARE(engine.status()["selected"].toString(), selected);
+        QVERIFY(!engine.status()["enabled"].toBool());
+        QCOMPARE(openKeyboards(), 0);
+        session.setState(SessionLock::Locked);
+        QVERIFY(!engine.status()["previewActive"].toBool());
+        QVERIFY(!engine.status()["previewReady"].toBool());
+        QVERIFY(!engine.command({"preview", selected})["ok"].toBool());
+        QCOMPARE(openKeyboards(), 0);
+    }
+    void absentKeyboardDoesNotCaptureOthers() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Unlocked);
+        Engine engine(temporary.path(), nullptr, &session);
+        engine.command({"volume", "0"});
+        QVERIFY(engine.command({"keyboard", "by-id/omonkey-test-absent-event-kbd"})["ok"].toBool());
+        engine.command({"on"});
+        QVERIFY(engine.status()["enabled"].toBool());
+        QTRY_VERIFY(engine.status()["ready"].toBool());
+        QVERIFY(!engine.status()["captureActive"].toBool());
+        QCOMPARE(openKeyboards(), 0);
+        session.setState(SessionLock::Locked);
+        QVERIFY(!engine.status()["ready"].toBool());
+        QCOMPARE(openKeyboards(), 0);
+    }
     void closesAndResumesCapture() {
         // Use the real audio server/input permissions, but never lock the real desktop.
         const auto runtime = qgetenv("XDG_RUNTIME_DIR");

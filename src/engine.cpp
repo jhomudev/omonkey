@@ -17,8 +17,13 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
         restoreEnabled = state["enabled"].toBool();
         const int savedVolume = state["volume"].toInt(100);
         if (savedVolume >= 0 && savedVolume <= 100) volume = savedVolume;
+        const auto savedKeyboard = state.contains("keyboard") ? state["keyboard"].toString() : QString("all");
+        // Invalid saved filters fail closed instead of expanding capture to all devices.
+        keyboard.select(Keyboard::validSelection(savedKeyboard) ? savedKeyboard
+            : "by-id/unavailable-event-kbd");
     }
     audio.setVolume(volume);
+    previewAudio.setVolume(volume);
     connect(&keyboard, &Keyboard::pressed, this, [this](unsigned key) {
         if (active && session->state() == SessionLock::Unlocked) audio.play(key);
     });
@@ -35,7 +40,7 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
     });
     previewTimeout.setSingleShot(true);
     connect(&previewTimeout, &QTimer::timeout, this, [this] {
-        if (!active) audio.stop();
+        previewAudio.stop();
     });
     connectionTimeout.setSingleShot(true);
     connect(&connectionTimeout, &QTimer::timeout, this, [this] {
@@ -72,6 +77,7 @@ bool Engine::syncActivity() {
         connectionTimeout.stop();
         previewTimeout.stop();
         audio.stop();
+        previewAudio.stop();
         return true;
     }
     if (active) return true;
@@ -92,7 +98,7 @@ bool Engine::save() {
     }
     QSaveFile file(directory + "/state.json");
     const auto data = QJsonDocument(QJsonObject{{"selected", selected}, {"enabled", enabled},
-                                               {"volume", volume}})
+                                               {"volume", volume}, {"keyboard", keyboard.selection()}})
                           .toJson(QJsonDocument::Compact);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         lastError = "Cannot save Omonkey settings. Check disk space and permissions.";
@@ -104,6 +110,7 @@ bool Engine::save() {
 QJsonObject Engine::status() const {
     QString error = lastError.isEmpty() ? packs.error() : lastError;
     if (!audio.error().isEmpty()) error = audio.error();
+    if (!previewAudio.error().isEmpty()) error = previewAudio.error();
     if (active && keyboard.count() == 0) error = keyboard.error();
     if (enabled && session->state() == SessionLock::Unknown && error.isEmpty())
         error = "Keyboard sounds paused: waiting for compositor lock state.";
@@ -113,7 +120,10 @@ QJsonObject Engine::status() const {
             {"paused", enabled && session->state() != SessionLock::Unlocked},
             {"pauseReason", session->state() == SessionLock::Unlocked ? ""
                 : session->state() == SessionLock::Locked ? "locked" : "session-unavailable"},
-            {"captureActive", active},
+            {"captureActive", active && keyboard.count() > 0},
+            {"keyboardSelection", keyboard.selection()}, {"keyboardDevices", Keyboard::available()},
+            {"previewActive", previewAudio.active()},
+            {"previewReady", previewAudio.ready()},
             {"keyboards", keyboard.count()}, {"busy", packs.busy()},
             {"downloading", packs.isDownloading()}, {"importing", packs.isImporting()},
             {"error", error}, {"packs", packs.list()}};
@@ -142,20 +152,40 @@ QJsonObject Engine::command(const QStringList &args) {
         else {
             volume = percent;
             audio.setVolume(volume);
+            previewAudio.setVolume(volume);
             save();
         }
     } else if (action == "download" && args.size() == 2) {
         lastError = packs.install(args[1]);
     } else if (action == "import" && (args.size() == 1 || args.size() == 2)) {
         lastError = packs.importLocal(args.size() == 2 ? args[1] : QString());
-    } else if (action == "preview" && args.size() == 1) {
+    } else if (action == "rename" && args.size() == 3) {
+        lastError = packs.rename(args[1], args[2]);
+    } else if (action == "keyboard" && args.size() == 2) {
+        if (!Keyboard::validSelection(args[1])) lastError = "Invalid keyboard ID. Use an ID from status or all.";
+        else {
+            keyboard.select(args[1]);
+            active = false;
+            if (!syncActivity()) enabled = false;
+            save();
+        }
+    } else if (action == "remove" && args.size() == 2) {
+        if (args[1] == selected) lastError = "Select another sound before removing this pack.";
+        else lastError = packs.remove(args[1]);
+    } else if (action == "preview" && (args.size() == 1 || args.size() == 2)) {
         if (session->state() != SessionLock::Unlocked) {
             auto result = status();
             result["ok"] = false;
             result["error"] = "Preview is unavailable while the screen is locked or lock state is unknown.";
             return result;
-        } else if (audio.active() || loadSound()) {
-            audio.play(30, false, true);
+        }
+        const auto id = args.size() == 2 ? args[1] : selected;
+        if (packs.path(id).isEmpty()) lastError = "Sound is not installed.";
+        else if (!previewAudio.start(packs.path(id), packs.mapping(id))) {
+            lastError = previewAudio.error();
+            previewAudio.stop();
+        } else {
+            previewAudio.play(30, false, true);
             previewTimeout.start(2000);
         }
     } else lastError = "Unknown command or invalid arguments.";

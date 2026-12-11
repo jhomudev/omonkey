@@ -27,6 +27,7 @@ private:
     Keyboard keyboard;
     Packs packs;
     Audio audio;
+    Audio previewAudio;
     QTimer previewTimeout;
     QTimer connectionTimeout;
     SessionLock *session;

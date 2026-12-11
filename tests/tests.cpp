@@ -13,6 +13,109 @@
 class OmonkeyTests : public QObject {
     Q_OBJECT
 private slots:
+    void keyboardIdentityAndDiscovery() {
+        QVERIFY(Keyboard::validSelection("all"));
+        QVERIFY(Keyboard::validSelection("by-id/usb-example-event-kbd"));
+        QVERIFY(Keyboard::validSelection("by-path/platform-i8042-serio-0-event-kbd"));
+        for (const auto &id : {"", "/dev/input/event0", "by-id/../event0",
+                               "by-id/a\n-event-kbd", "by-id/../../a-event-kbd"})
+            QVERIFY(!Keyboard::validSelection(id));
+        QTemporaryDir temporary;
+        const auto input = temporary.filePath("input");
+        const auto sys = temporary.filePath("sys");
+        QVERIFY(QDir().mkpath(input + "/by-id"));
+        QVERIFY(QDir().mkpath(input + "/by-path"));
+        QVERIFY(QDir().mkpath(sys + "/event7/device"));
+        QFile event(input + "/event7");
+        QVERIFY(event.open(QIODevice::WriteOnly));
+        event.close();
+        QFile name(sys + "/event7/device/name");
+        QVERIFY(name.open(QIODevice::WriteOnly));
+        name.write("<img src=x> Keyboard\n");
+        name.close();
+        const QString id = "by-id/usb-example-event-kbd";
+        QVERIFY(QFile::link(event.fileName(), input + "/" + id));
+        QVERIFY(QFile::link(event.fileName(), input + "/by-path/example-event-kbd"));
+        QCOMPARE(Keyboard::devicePath(id, input), event.fileName());
+        const auto devices = Keyboard::available(input, sys);
+        QCOMPARE(devices.size(), 1);
+        QCOMPARE(devices.first().toObject()["id"].toString(), id);
+        QCOMPARE(devices.first().toObject()["name"].toString(), QString("<img src=x> Keyboard"));
+        QVERIFY(QFile::remove(input + "/" + id));
+        QVERIFY(Keyboard::devicePath(id, input).isEmpty());
+        QFile outside(temporary.filePath("event8"));
+        QVERIFY(outside.open(QIODevice::WriteOnly));
+        outside.close();
+        QVERIFY(QFile::link(outside.fileName(), input + "/" + id));
+        QVERIFY(Keyboard::devicePath(id, input).isEmpty());
+    }
+    void keyboardPreferencePersistsWhileLocked() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Locked);
+        const QString id = "by-id/usb-missing-event-kbd";
+        {
+            Engine engine(temporary.path(), nullptr, &session);
+            QVERIFY(engine.command({"keyboard", id})["ok"].toBool());
+            QVERIFY(!engine.status()["captureActive"].toBool());
+            QVERIFY(engine.command({"on"})["ok"].toBool());
+            QVERIFY(!engine.command({"keyboard", "../../event0"})["ok"].toBool());
+            QCOMPARE(engine.status()["keyboardSelection"].toString(), id);
+        }
+        Engine restored(temporary.path(), nullptr, &session);
+        QCOMPARE(restored.status()["keyboardSelection"].toString(), id);
+        QVERIFY(restored.status()["enabled"].toBool());
+        QCOMPARE(restored.status()["keyboards"].toInt(), 0);
+        QVERIFY(restored.command({"keyboard", "all"})["ok"].toBool());
+    }
+    void malformedKeyboardPreferenceFailsClosed() {
+        QTemporaryDir temporary;
+        QFile state(temporary.filePath("state.json"));
+        QVERIFY(state.open(QIODevice::WriteOnly));
+        state.write(R"({"enabled":false,"keyboard":42})");
+        state.close();
+        Engine engine(temporary.path());
+        QVERIFY(engine.status()["keyboardSelection"].toString() != "all");
+        QCOMPARE(engine.status()["keyboards"].toInt(), 0);
+    }
+    void importedPackManagement() {
+        QTemporaryDir temporary;
+        const QString id = "custom-aaaaaaaaaaaaaaaaaaaaaaaa";
+        const auto base = temporary.filePath(id);
+        QVERIFY(QDir().mkpath(base));
+        QVERIFY(QFile::copy(":/sounds/eg-oreo.wav", base + "/sound.wav"));
+        for (const auto &name : {"keys.json", "pack.json"}) {
+            QFile file(base + "/" + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(name == QString("pack.json") ? R"({"name":"Original"})" : "{}");
+        }
+        Packs packs(temporary.path());
+        QVERIFY(!packs.rename("eg-oreo", "No").isEmpty());
+        QVERIFY(!packs.remove("eg-oreo").isEmpty());
+        for (const auto &name : {"", "   ", "bad\nname"})
+            QVERIFY(!packs.rename(id, name).isEmpty());
+        QVERIFY(!packs.rename(id, QString(81, 'a')).isEmpty());
+        QVERIFY(packs.rename(id, "Renamed <pack>").isEmpty());
+        Packs restored(temporary.path());
+        QCOMPARE(restored.list().last().toObject()["name"].toString(), QString("Renamed <pack>"));
+        QFile metadata(base + "/pack.json");
+        QVERIFY(metadata.open(QIODevice::ReadOnly));
+        QCOMPARE(metadata.readAll(), QByteArray(R"({"name":"Original"})"));
+        metadata.close();
+        QFile extra(base + "/keep.txt");
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        extra.close();
+        QVERIFY(!packs.remove(id).isEmpty());
+        QVERIFY(extra.remove());
+        QVERIFY(QFile::rename(base + "/sound.wav", temporary.filePath("external.wav")));
+        QVERIFY(QFile::link(temporary.filePath("external.wav"), base + "/sound.wav"));
+        QVERIFY(!packs.remove(id).isEmpty());
+        QVERIFY(QFile::exists(temporary.filePath("external.wav")));
+        QVERIFY(QFile::remove(base + "/sound.wav"));
+        QVERIFY(QFile::rename(temporary.filePath("external.wav"), base + "/sound.wav"));
+        QVERIFY(packs.remove(id).isEmpty());
+        QVERIFY(!QFileInfo::exists(base));
+    }
     void lockWireProtocol() {
         QTemporaryDir temporary;
         WaylandTestEnvironment environment(temporary.path().toUtf8());

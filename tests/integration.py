@@ -26,6 +26,12 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
         assert len(initial["packs"]) == 10
         assert all(pack["builtin"] and pack["installed"] for pack in initial["packs"])
         assert initial["selected"] == "eg-oreo"
+        assert initial["keyboardSelection"] == "all"
+        keyboard = "by-id/usb-" + "a" * 80 + "-event-kbd"
+        assert command("keyboard", keyboard)["keyboardSelection"] == keyboard
+        assert command("status")["keyboards"] == 0
+        assert not command("keyboard", "../event0", success=False)["ok"]
+        assert command("keyboard", "all")["keyboardSelection"] == "all"
         assert command("select", "cherrymx-blue-abs")["selected"] == "cherrymx-blue-abs"
         assert command("volume", "30")["volume"] == 30
         assert not command("volume", "101", success=False)["ok"]
@@ -146,6 +152,23 @@ with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
             recovered = command("import", str(pack))
             assert recovered["ok"] and marker.exists()
             assert all((base / name).read_bytes() == data for name, data in snapshot.items())
+            identity = custom[0]["id"]
+            renamed = command("rename", identity, "My <keyboard> & sounds")
+            assert renamed["selected"] == selected
+            assert next(row for row in renamed["packs"] if row["id"] == identity)["name"] == "My <keyboard> & sounds"
+            assert command("import", str(pack))["ok"], "Renaming must not break deduplication"
+            assert (base / "pack.json").read_bytes() == snapshot["pack.json"]
+            assert not command("rename", identity, "", success=False)["ok"]
+            assert not command("rename", "eg-oreo", "No", success=False)["ok"]
+            assert not command("remove", "eg-oreo", success=False)["ok"]
+            command("select", identity)
+            assert not command("remove", identity, success=False)["ok"]
+            command("select", selected)
+            assert not command("remove", identity, success=False)["ok"], "Unknown files must survive"
+            marker.unlink()
+            removed = command("remove", identity)
+            assert removed["selected"] == selected and not base.exists()
+            assert not any(row["id"] == identity for row in removed["packs"])
         print("Daemon/CLI integration: all checks passed; capture remained off")
     finally:
         daemon.terminate()

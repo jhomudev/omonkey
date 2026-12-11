@@ -31,7 +31,8 @@ int main(int argc, char **argv) {
     if (args.isEmpty() || args == QStringList{"--help"}) {
         QTextStream(stdout) << "Omonkey 0.1.1\n"
             "Usage: omonkey daemon | status | on | off | toggle | select <id> | "
-            "download <id> | import [path] | volume <0-100> | preview\n"
+            "download <id> | import [path] | volume <0-100> | preview [id] | "
+            "rename <id> <name> | remove <id> | keyboard <all|device-id>\n"
             "All control commands return JSON.\n";
         return 0;
     }
@@ -109,9 +110,10 @@ int main(int argc, char **argv) {
                 const auto doc = QJsonDocument::fromJson(socket->readLine(MaxRequest + 1));
                 const auto action = doc.isArray() && !doc.array().isEmpty()
                     ? doc.array().first().toString() : QString();
-                const int maxArg = action == "import" ? MaxImportPath : 64;
+                const int maxArg = action == "import" ? MaxImportPath
+                    : action == "keyboard" ? 256 : action == "rename" ? 80 : 64;
                 QStringList args;
-                bool valid = doc.isArray() && doc.array().size() <= 2;
+                bool valid = doc.isArray() && doc.array().size() <= (action == "rename" ? 3 : 2);
                 for (const auto &arg : doc.array()) {
                     valid &= arg.isString() && arg.toString().size() <= maxArg;
                     args << arg.toString();

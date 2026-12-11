@@ -164,6 +164,10 @@ Lock detection uses no subprocess polling, lock-screen hooks, or logind hint ass
 ~/.local/bin/omonkey off
 ~/.local/bin/omonkey select eg-oreo
 ~/.local/bin/omonkey preview
+~/.local/bin/omonkey preview custom-example
+~/.local/bin/omonkey rename custom-example "My keyboard"
+~/.local/bin/omonkey remove custom-example
+~/.local/bin/omonkey keyboard all
 ~/.local/bin/omonkey volume 50
 ~/.local/bin/omonkey import ~/Downloads/keyboard-pack.zip
 ```

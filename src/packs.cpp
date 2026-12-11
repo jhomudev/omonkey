@@ -23,6 +23,9 @@ Packs::Packs(QString directory, QObject *parent)
     QFile file(":/catalog.json");
     if (file.open(QIODevice::ReadOnly))
         catalog = QJsonDocument::fromJson(file.readAll()).array();
+    QFile labels(this->directory + "/names.json");
+    if (labels.open(QIODevice::ReadOnly) && labels.size() <= 65536)
+        names = QJsonDocument::fromJson(labels.readAll()).object();
     connect(&chooser, &Portal::selected, this, [this](const QString &path) {
         if (importing) beginImport(path);
     });
@@ -72,7 +75,8 @@ bool Packs::imported(const QString &id) const {
 QString Packs::importedName(const QString &id) const {
     QFile file(directory + "/" + id + "/pack.json");
     if (!file.open(QIODevice::ReadOnly) || file.size() > 4096) return {};
-    const auto name = QJsonDocument::fromJson(file.readAll()).object()["name"].toString();
+    const auto name = names.contains(id) ? names[id].toString()
+        : QJsonDocument::fromJson(file.readAll()).object()["name"].toString();
     QString clean;
     for (const QChar c : name)
         if (c.category() != QChar::Other_Control) clean.append(c);
@@ -118,6 +122,47 @@ bool Packs::hasReleases(const QString &id) const {
     for (auto it = keys.begin(); it != keys.end(); ++it)
         if (it.value().toArray().size() != 4) return false;
     return true;
+}
+
+QString Packs::rename(const QString &id, const QString &name) {
+    if (busy()) return "Another sound operation is already in progress.";
+    if (!imported(id)) return "Only installed imported packs can be renamed.";
+    const auto clean = name.trimmed();
+    if (clean.isEmpty() || clean.size() > 80)
+        return "Pack names must contain 1 to 80 characters.";
+    for (const auto c : clean)
+        if (!c.isPrint()) return "Pack names cannot contain control characters.";
+    auto updated = names;
+    updated[id] = clean;
+    const auto data = QJsonDocument(updated).toJson(QJsonDocument::Compact);
+    if (data.size() > 65536) return "Too many saved pack names.";
+    // Keep source metadata untouched so identical reimports still deduplicate.
+    QSaveFile file(directory + "/names.json");
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        return "Cannot save the pack name. Check disk space and permissions.";
+    names = updated;
+    lastError.clear();
+    emit changed();
+    return {};
+}
+
+QString Packs::remove(const QString &id) {
+    if (busy()) return "Another sound operation is already in progress.";
+    if (!imported(id)) return "Only installed imported packs can be removed.";
+    const auto base = directory + "/" + id;
+    if (QFileInfo(directory).isSymLink() || QFileInfo(base).isSymLink())
+        return "Refusing to remove a linked sound directory.";
+    const auto entries = QDir(base).entryInfoList(QDir::AllEntries | QDir::Hidden
+                                                 | QDir::System | QDir::NoDotAndDotDot);
+    const QStringList owned{"sound.wav", "keys.json", "pack.json"};
+    for (const auto &entry : entries)
+        if (!owned.contains(entry.fileName()) || !entry.isFile() || entry.isSymLink())
+            return "The pack contains unexpected files or links. Move it out of the sounds directory manually.";
+    if (!QDir(base).removeRecursively())
+        return "Cannot completely remove the pack. Check filesystem permissions.";
+    lastError.clear();
+    emit changed();
+    return {};
 }
 
 void Packs::finish(const QString &error) {

@@ -3,6 +3,7 @@
 #include "portal.h"
 #include <QObject>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QTemporaryDir>
 #include <memory>
@@ -20,6 +21,8 @@ public:
     bool imported(const QString &id) const;
     QString importLocal(const QString &source = {});
     QString install(const QString &id);
+    QString rename(const QString &id, const QString &name);
+    QString remove(const QString &id);
     bool busy() const { return downloading || importing; }
     bool isDownloading() const { return downloading; }
     bool isImporting() const { return importing; }
@@ -35,6 +38,7 @@ private:
     QString lastError;
     QNetworkAccessManager network;
     QJsonArray catalog;
+    QJsonObject names;
     Portal chooser;
     std::unique_ptr<QTemporaryDir> temporary;
     void finish(const QString &error = {});
