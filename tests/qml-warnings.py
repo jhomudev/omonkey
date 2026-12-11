@@ -3,10 +3,10 @@
 
 The plugin-owned defects (a QQuickItem `state` shadow, an unqualified
 ShellIpc alias, block-scope loop vars, and delegate `modelData` access)
-must stay fixed. The 39 remaining `missing-property` warnings are known
+must stay fixed. The 25 remaining `missing-property` warnings are known
 static-typing limits of the installed Omarchy shell: `Commons.Color.popups`,
 `Style.font`, and `Style.spacing` are typed as generic QtObject, and
-`panel.loadedContent.adjustingVolume` targets the lazily loaded content
+`panel.loadedContent` members target the lazily loaded content
 item. They are counted exactly so an upstream change forces re-evaluation
 instead of silently drifting. See docs/QML-WARNINGS.md.
 """
@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 panel = Path("Panel.qml").read_text()
+library = Path("Library.qml").read_text()
 manifest = json.loads(Path("manifest.json").read_text())
 
 assert manifest["id"] == "local.omonkey"
@@ -31,7 +32,7 @@ assert "property var daemonState:" in panel
 assert not re.search(r"\broot\.state\b", panel)
 assert not re.search(r"(?<![\w.])state\.", panel), "bare state reference remains"
 assert "root.daemonState = parsed" in panel
-assert "Object.assign({}, root.daemonState" in panel
+assert "Object.assign({}, daemonState" in panel
 
 assert panel.startswith("pragma ComponentBehavior: Bound\n")
 assert "Commons.ShellIpc {" in panel
@@ -41,10 +42,13 @@ assert "for (var " not in panel
 
 # The Repeater delegate declares modelData as required; its children must
 # qualify it through the delegate root instead of the outer context.
-assert "id: packRow" in panel
-assert "required property var modelData" in panel
-assert "packRow.modelData." in panel
-assert not re.search(r"(?<![\w.])modelData\.", panel), "unqualified modelData in delegate"
+assert "id: packRow" in library
+assert "required property var modelData" in library
+assert "packRow.modelData." in library
+# Delegate-root references may be unqualified; nested children must qualify them.
+assert "view.controller.run([\"select\", packRow.modelData.id])" in library
+assert "maximumLength: 80" in library
+assert "textFormat: Text.PlainText" in Path("OmonkeyText.qml").read_text()
 
 # Prefer Qt's qmllint: a bare `qmllint` on PATH may be an unrelated tool.
 qmllint = next(
@@ -59,14 +63,14 @@ if qmllint and shell.is_dir():
     with tempfile.TemporaryDirectory(prefix="omonkey-lint-") as tmp:
         Path(tmp, "qs").symlink_to(shell, target_is_directory=True)
         result = subprocess.run(
-            [qmllint, "-I", tmp, "Panel.qml"],
+            [qmllint, "-I", tmp, "Panel.qml", "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml"],
             capture_output=True, text=True, timeout=120,
         )
     output = result.stdout + result.stderr
     warnings = [line for line in output.splitlines() if line.startswith("Warning:")]
     categories = set(re.findall(r"\[([a-z-]+)\]", output))
     assert categories <= {"missing-property"}, f"unexpected lint categories: {sorted(categories)}"
-    assert len(warnings) == 39, f"expected 39 documented missing-property warnings, got {len(warnings)}"
-    print("QML warnings: source assertions passed; lint residual is 39 missing-property (38 generic-object tokens, 1 loadedContent)")
+    assert len(warnings) == 25, f"expected 25 documented missing-property warnings, got {len(warnings)}"
+    print("QML warnings: source assertions passed; lint residual is 25 missing-property (23 generic-object tokens, 2 loadedContent)")
 else:
     print("QML warnings: source assertions passed; qmllint lint check skipped (tool or Omarchy shell not found)")

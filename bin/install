@@ -35,6 +35,7 @@ install -m644 i18n/*.json "$plugin/i18n/"
 install -m644 LICENSE THIRD_PARTY_NOTICES.md "$plugin/"
 install -m644 systemd/omonkey.service "$config/systemd/user/"
 touch "$plugin/.omonkey-install"
+install -m644 Playback.qml Library.qml Settings.qml OmonkeyText.qml "$plugin/"
 # Write the entry point last to avoid loading a half-installed plugin.
 install -m644 Panel.qml "$plugin/"
 systemctl --user daemon-reload

@@ -1,36 +1,41 @@
 # Omonkey interface
 
-An **Operate** surface inside Omarchy's established visual system, not an
-independent application identity.
+An **Operate** surface inside Omarchy's visual system. Omarchy is the authority
+for colors, typography, controls, borders, corners, focus, spacing and motion.
+The supplied reference images guide hierarchy and navigation, not a fixed skin.
 
-- Use `qs.Ui.Panel`, `KeyboardPanel`, `BarIconButton`, `ToggleSwitch`,
-  `Dropdown`, `PanelSlider`, and `Button`; inherit colors, type, spacing, borders, corners,
-  mirroring, and animations from `qs.Commons`.
-- One column at 400 scaled pixels: keyboard mark, title/status and switch;
-  installed-sound picker and accented preview; Omonkey-only volume slider;
-  import/download actions, error/retry when needed, privacy note.
-- A native keyboard picker filters capture. Imported-pack management replaces
-  playback controls in the same panel rather than making the popup taller:
-  library selector, preview, name field, save, and inline remove confirmation.
-- The name field retains drafts across status refreshes; the status timer pauses
-  while typing. Removal requires a second explicit action, offers Cancel, and
-  stays disabled for the current playback pack.
-- Reuse the bar's keyboard mark in a softly tinted header tile. A status dot
-  accompanies readable status text; accent means connected, enabled, ready,
-  and not paused. Shared separators distinguish playback from library actions.
-- The bar uses an authored keyboard pictogram, accent-colored when enabled.
-- Control focus is keyboard-visible; Escape closes the popup. No decorative
-  animation or independent theme files.
-- The sound picker's trigger uses solid theme accent with contrast-selected
-  black/white text; its options keep the native popup palette. A square
-  ghost button uses the accent-colored Tabler `stack-plus` icon without a resting
-  fill or border, matches the selector's height, and exposes "Find sounds on
-  Mechvibes" as tooltip and accessible name. Native hover and focus states remain.
-- Dynamic text is plain text. Escape data before passing it to shell-owned
-  controls that may use automatic rich-text detection.
-- English source strings, English and Spanish catalogs, live Omarchy language
-  fallback. Diagnostic errors remain in English.
+## Three views, one native popup
 
-Verified by rendering the plugin in Omarchy 4.5.0-3 at 1920×1080.
-`docs/omonkey.png` is a cropped screenshot of the real plugin, with no
-surrounding desktop content. It is not generated artwork or a mockup.
+- **Playback:** live status and enable switch, a two-column grid of up to four
+  favorites, current sound with library access, preview and silence/enable,
+  volume, and navigation to Sound packs and Sound settings.
+- **Sound packs:** name search, All/Favorites filters, real pack count, bounded
+  scrolling rows with preview, favorite, use and imported-pack management.
+  Import and Mechvibes browsing remain available. Imported-pack editing replaces
+  the list until dismissed; removal is confirmed inline and protects playback.
+- **Sound settings:** physical-keyboard selection, actual audio connection state,
+  pack release-sound capability, and accurate privacy guidance.
+
+## Native behavior and safety
+
+- Use `qs.Ui` controls and `qs.Commons` tokens. Do not patch private child
+  properties to force a dropdown palette. Selection uses native state or a
+  restrained theme-accent tint, never screenshot-specific colors.
+- Keep the authored keyboard mark. Action glyphs use Omarchy's Nerd Font set,
+  with translated tooltips and accessible names.
+- `OmonkeyText` always uses `Text.PlainText`. Escape dynamic labels passed to
+  shell-owned controls that may use automatic rich-text detection.
+- Status polling runs only while open and pauses while typing or dragging
+  volume. Status-only updates must not reset library scrolling or search.
+- Escape dismisses editing, returns to playback, then closes the panel.
+  Pack-row keyboard focus scrolls that row into view.
+- Do not invent latency, device names, switch weights, switch categories,
+  audio controls, or shortcut badges from illustrative references.
+- Source UI text is English with matching English/Spanish catalogs and live
+  Omarchy translation fallback. Diagnostic errors remain English.
+
+## Verification
+
+`python3 tests/panel.py` renders playback, library, settings, editing and removal
+confirmation in an isolated shell without contacting the active daemon.
+Current renders were inspected on Omarchy 4.6.1 / Qt 6.12.1.

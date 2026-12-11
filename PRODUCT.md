@@ -42,6 +42,9 @@ community packs can then be imported into Omonkey. No embedded online catalog.
 - Persistent single-keyboard filtering through stable udev aliases, with no fallback
   to other keyboards when the selected device is unavailable.
 - Offline binary installation bundles for Arch Linux / Omarchy on x86_64.
+- Persistent favorites (up to 32) and local case-insensitive name search.
+- Playback, library and settings use Omarchy's native design above screenshot
+  styling. Additional audio controls shown in references are not implemented.
 
 ## Brand Commitments
 

@@ -16,6 +16,7 @@ cp tools/shortcut.py "$root/tools/"
 cp systemd/omonkey.service "$root/systemd/"
 cp i18n/*.json "$root/i18n/"
 cp manifest.json Panel.qml Model.js LICENSE THIRD_PARTY_NOTICES.md README.md "$root/"
+cp Playback.qml Library.qml Settings.qml OmonkeyText.qml "$root/"
 {
   printf 'Source: %s\n' "$(git rev-parse HEAD)"
   printf 'Working tree: %s\n' "$(test -z "$(git status --porcelain)" && echo clean || echo modified)"

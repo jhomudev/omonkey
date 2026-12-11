@@ -12,6 +12,7 @@ omarchy plugin disable local.omonkey
 systemctl --user disable --now omonkey.service
 rm -f "$HOME/.local/bin/omonkey" "$config/systemd/user/omonkey.service"
 rm -f "$plugin/"{manifest.json,Panel.qml,Model.js,LICENSE,THIRD_PARTY_NOTICES.md,.omonkey-install}
+rm -f "$plugin/"{Playback.qml,Library.qml,Settings.qml,OmonkeyText.qml}
 rm -f "$plugin/i18n/"{en.json,es.json}
 rmdir "$plugin/i18n" "$plugin"
 systemctl --user daemon-reload

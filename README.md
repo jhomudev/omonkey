@@ -100,8 +100,14 @@ by the error out of Omonkey's `sounds` directory, then retry to install a fresh 
 Changing the source configuration (including its name or metadata) or referenced
 audio creates a separate pack rather than updating the previous one.
 
-**Manage imported sounds** opens a separate library view. Preview a pack without
-changing playback, give it a local display name, or remove it with confirmation.
+**Sound packs** opens the library of included and imported sounds. Search by
+name, preview without changing playback, use a sound, or star it as a favorite.
+The **Favorites** filter shows only starred sounds; the main view offers quick
+selection of the first four, with **View all** opening the full favorites list.
+Up to 32 favorites are persisted without changing playback or volume.
+
+Use **Rename or remove pack** (the pencil button) on an imported sound to give
+it a local display name or remove it with confirmation.
 Select another playback sound before removing the selected pack. Built-in packs
 cannot be renamed or removed. Removal refuses unexpected files or symbolic links;
 move such folders manually instead. Renaming never edits source metadata, so an
@@ -190,7 +196,7 @@ Replace `custom-example` with the pack's actual ID from `status`.
 
 ### Choose a keyboard
 
-The **Keyboard** picker defaults to **All keyboards**. Select one physical
+The **Keyboard** picker in **Sound settings** defaults to **All keyboards**. Select one physical
 keyboard to ignore the others. The choice persists using a stable udev `by-id`
 alias (or `by-path` when no `by-id` alias exists), not an unstable `eventN` number.
 Devices without either alias remain available only through **All keyboards**.

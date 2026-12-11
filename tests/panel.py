@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(prefix="omonkey-panel-", dir="/tmp/opencode") a
     plugin = work / "plugin"
     plugin.mkdir()
     shutil.copy("Model.js", plugin)
+    for name in ("Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml"):
+        shutil.copy(name, plugin)
     shutil.copytree("i18n", plugin / "i18n")
     source = Path("Panel.qml").read_text()
     executable = 'Quickshell.env("HOME") + "/.local/bin/omonkey"'
@@ -39,6 +41,14 @@ ShellRoot {
   property var widget
   property var popup
   property int step: 0
+  function findNamed(item, name) {
+    if (item.objectName === name) return item
+    for (var child of (item.children || [])) {
+      var result = findNamed(child, name)
+      if (result) return result
+    }
+    return null
+  }
   PanelWindow {
     id: win
     anchors { top: true; left: true }
@@ -71,11 +81,9 @@ ShellRoot {
         root.widget.daemonState = {
           enabled: false, ready: false, paused: false, busy: false, volume: 55,
           selected: "eg-oreo", keyboardSelection: "all",
+          favorites: FAVORITE_FIXTURE,
           keyboardDevices: [{id: "by-id/example-event-kbd", name: "Example keyboard"}],
-          packs: [
-            {id: "eg-oreo", name: "EG Oreo", installed: true, builtin: true},
-            {id: "custom-example", name: "Imported <sound> & keyboard", installed: true, imported: true}
-          ]
+          packs: PACK_FIXTURE
         }
         root.widget.connected = true
         root.widget.failure = ""
@@ -83,20 +91,35 @@ ShellRoot {
         if (!content) throw new Error("Lazy content did not load")
         content.parent = frame
         content.width = frame.width
-      } else if (root.step === 3 || root.step === 5 || root.step === 7) {
+      } else if (root.step === 3 || root.step === 5 || root.step === 7 || root.step === 9 || root.step === 11) {
         if (root.step === 5) {
-          root.widget.libraryOpen = true
-          root.widget.editPack("custom-example")
+          var library = root.findNamed(root.popup.loadedContent, "omonkey-library")
+          if (!library || library.results.length !== 11) throw new Error("Library model missing")
+          root.widget.searchQuery = "IMPORTED"
+          if (library.results.length !== 1) throw new Error("Case-insensitive search failed")
+          root.widget.searchQuery = ""
+          root.widget.favoritesOnly = true
+          if (library.results.length !== 4) throw new Error("Favorite filter failed")
+          root.widget.favoritesOnly = false
+          var snapshot = root.widget.librarySnapshot
+          root.widget.daemonState = Object.assign({}, root.widget.daemonState, { previewReady: true })
+          if (root.widget.librarySnapshot !== snapshot) throw new Error("Status poll changed library snapshot")
         }
-        if (root.step === 7) root.widget.confirmRemoval = true
         frame.height = root.popup.loadedContent.implicitHeight
         win.implicitHeight = frame.height + 40
-      } else if (root.step === 4 || root.step === 6 || root.step === 8) {
-        var name = root.step === 4 ? "playback" : root.step === 6 ? "library" : "confirm"
+      } else if (root.step === 4 || root.step === 6 || root.step === 8 || root.step === 10 || root.step === 12) {
+        var name = root.step === 4 ? "playback" : root.step === 6 ? "library"
+          : root.step === 8 ? "settings" : root.step === 10 ? "edit" : "confirm"
         frame.grabToImage(function(result) {
           result.saveToFile(OUTPUT + "/" + name + ".png")
+          if (name === "playback") root.widget.navigate("library")
+          else if (name === "library") root.widget.navigate("settings")
+          else if (name === "settings") {
+            root.widget.navigate("library")
+            root.widget.editPack("custom-example")
+          } else if (name === "edit") root.widget.confirmRemoval = true
         })
-      } else if (root.step === 9) {
+      } else if (root.step === 13) {
         console.log("PANEL_RENDER_OK")
         Qt.quit()
       }
@@ -105,6 +128,13 @@ ShellRoot {
   }
 }
 '''
+    packs = [{**entry, "installed": True, "builtin": True}
+             for entry in json.loads(Path("src/catalog.json").read_text())]
+    packs.append({"id": "custom-example", "name": "Imported <sound> & keyboard",
+                  "installed": True, "imported": True})
+    favorites = [pack["id"] for pack in packs[:3]] + ["custom-example"]
+    template = template.replace("PACK_FIXTURE", json.dumps(packs))
+    template = template.replace("FAVORITE_FIXTURE", json.dumps(favorites))
     template = template.replace("PLUGIN_URL", json.dumps((plugin / "Panel.qml").as_uri()))
     template = template.replace("OUTPUT", json.dumps(str(output)))
     (config / "shell.qml").write_text(template)
@@ -116,6 +146,6 @@ ShellRoot {
     problems = [line for line in log.splitlines()
                 if ("WARN" in line or "ERROR" in line) and (str(plugin) in line or "shell.qml" in line)]
     assert not problems, "\n".join(problems)
-    for name in ("playback", "library", "confirm"):
+    for name in ("playback", "library", "settings", "edit", "confirm"):
         assert (output / f"{name}.png").is_file()
     print(f"Isolated lazy panel rendered without plugin QML errors: {output}")
