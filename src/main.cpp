@@ -25,11 +25,11 @@ static int print(const QJsonObject &object) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     app.setApplicationName("omonkey");
-    app.setApplicationVersion("0.1.1");
+    app.setApplicationVersion("0.2.0");
     auto args = app.arguments().mid(1);
     args.removeAll("--json");
     if (args.isEmpty() || args == QStringList{"--help"}) {
-        QTextStream(stdout) << "Omonkey 0.1.1\n"
+        QTextStream(stdout) << "Omonkey 0.2.0\n"
             "Usage: omonkey daemon | status | on | off | toggle | select <id> | "
             "download <id> | import [path] | volume <0-100> | preview [id] | "
             "rename <id> <name> | remove <id> | keyboard <all|device-id> | favorite <id> <on|off> | "

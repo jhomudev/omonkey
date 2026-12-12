@@ -9,17 +9,18 @@ feedback on or off. A native QML bar panel controls a small C++ daemon.
 
 ### Binary bundle (Arch Linux / Omarchy, x86_64)
 
-Tagged builds and manual runs of **Build binary bundle** in GitHub Actions produce
-an `omonkey-linux-x86_64` artifact containing a tarball and its SHA-256 checksum.
-These are dynamically linked Arch builds, not portable binaries for other
-distributions. No binary release has been published yet.
+The [0.2.0 release](https://github.com/jhomudev/omonkey/releases/tag/v0.2.0)
+includes a tarball and its SHA-256 checksum. Tagged builds and manual runs of
+**Build binary bundle** in GitHub Actions also produce an
+`omonkey-linux-x86_64` workflow artifact. These are dynamically linked Arch
+builds, not portable binaries for other distributions.
 
 Download both files from a trusted build, then:
 
 ```sh
-sha256sum -c omonkey-*.tar.gz.sha256
-tar -xzf omonkey-<version>-linux-x86_64.tar.gz
-cd omonkey-<version>-linux-x86_64
+sha256sum -c omonkey-<version>-linux-x86_64.tar.gz.sha256 &&
+tar -xzf omonkey-<version>-linux-x86_64.tar.gz &&
+cd omonkey-<version>-linux-x86_64 &&
 ./bin/install --prebuilt
 ```
 
@@ -34,7 +35,7 @@ Review `BUILD-INFO.txt` for the build environment and linked libraries.
 
 Requires Omarchy's Quickshell plugin API, a working PipeWire-Pulse or PulseAudio
 server, and readable keyboard input devices. Current automated checks and bar
-rendering were verified on **4.6.0-1 / Qt 6.12.1**; the initial release was tested
+rendering were verified on **4.6.1-1 / Qt 6.12.1**; the initial release was tested
 on **4.5.0-3**. Popup interaction and RTL coverage remain limited; see
 [QML validation and its limits](docs/QML-WARNINGS.md).
 
@@ -70,6 +71,8 @@ It also adds one managed shortcut block to `~/.config/hypr/bindings.lua`,
 backing up the file, checking all effective bindings (including physical
 keycode bindings and other submaps), and validating the resulting configuration.
 No existing shortcut is replaced. Uninstall removes only Omonkey's block.
+Installation refuses an existing unmanaged, modified, or linked
+`omonkey.service`; move that unit aside explicitly before retrying.
 
 Open the keyboard icon in the bar and enable the switch. Capture is **off on
 first use**; later changes to the switch and sound selection are remembered.
@@ -87,7 +90,7 @@ not synthesized approximations.
 
 For community packs:
 
-1. Click the **stack-plus icon** next to **Your sounds** (tooltip: **Find sounds on Mechvibes**) to open
+1. Open **Sound packs**, then click **Find sounds** to open
    [Mechvibes sound packs](https://mechvibes.com/sound-packs) in your browser.
 2. Download a pack, then return to Omonkey and click **Import Mechvibes pack…**.
 3. Choose its ZIP, or an extracted pack's `config.json`, then select the new sound

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.omonkey",
   "name": "Omonkey",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": "Jhonan Caleb Muñoz Carrillo",
   "license": "MIT",
   "description": "Low-latency keyboard sounds with a native sound picker and local pack import",

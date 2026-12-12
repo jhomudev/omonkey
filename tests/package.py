@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
     assert not (root / "bin/build").exists()
     result = subprocess.run([str(root / "build/omonkey"), "--help"],
                             capture_output=True, text=True, timeout=10, check=True)
-    assert "Omonkey" in result.stdout
+    assert result.stdout.splitlines()[0] == f"Omonkey {version}"
     for script in ("install", "uninstall"):
         subprocess.run(["bash", "-n", str(root / "bin" / script)], check=True)
     # Invalid arguments must fail before any installation side effects.
