@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QObject>
 #include <QVector>
 #include <QJsonObject>
 #include <array>
@@ -26,17 +27,22 @@ struct Mixer {
     static QVector<qint16> decode(const QByteArray &wav);
 };
 
-class Audio final {
+class Audio : public QObject {
+    Q_OBJECT
 public:
-    ~Audio() { stop(); }
-    bool start(const QString &path, const QJsonObject &mapping = {});
-    void stop();
+    ~Audio() override { stop(); }
+    virtual bool start(const QString &path, const QJsonObject &mapping = {});
+    virtual void stop();
     void play(unsigned key = 30, bool released = false, bool preview = false);
     void setVolume(int percent);
-    bool active() const { return loop != nullptr; }
-    bool ready() const { return isReady.load(); }
-    QString error() const;
+    virtual bool active() const { return loop != nullptr; }
+    virtual bool ready() const { return isReady.load(); }
+    virtual QString error() const;
+    virtual bool outputFailed() const { return failure.load() != 0; }
+signals:
+    void healthChanged();
 private:
+    void fail(int code);
     static void contextChanged(pa_context *, void *);
     static void streamChanged(pa_stream *, void *);
     static void write(pa_stream *, size_t, void *);

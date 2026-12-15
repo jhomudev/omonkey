@@ -3,10 +3,13 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <algorithm>
 
-Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
+Engine::Engine(QString directory, QObject *parent, SessionLock *monitor,
+               std::unique_ptr<Audio> playback)
     : QObject(parent), directory(std::move(directory)),
       keyboard(this), packs(this->directory + "/sounds", this),
+      audio(playback ? std::move(playback) : std::make_unique<Audio>()),
       session(monitor ? monitor : new SessionLock(this)) {
     QFile file(this->directory + "/state.json");
     bool restoreEnabled = false;
@@ -28,19 +31,26 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
                 favorites.append(id);
         }
     }
-    audio.setVolume(volume);
+    audio->setVolume(volume);
     previewAudio.setVolume(volume);
     connect(&keyboard, &Keyboard::pressed, this, [this](unsigned key) {
-        if (active && session->state() == SessionLock::Unlocked) audio.play(key);
+        if (active && canCapture()) audio->play(key);
     });
     connect(&keyboard, &Keyboard::released, this, [this](unsigned key) {
-        if (active && releaseEnabled && session->state() == SessionLock::Unlocked) audio.play(key, true);
+        if (active && releaseEnabled && canCapture()) audio->play(key, true);
     });
-    connect(session, &SessionLock::changed, this, [this] {
-        if (!syncActivity()) { enabled = false; save(); }
+    connect(session, &SessionLock::changed, this, &Engine::updateActivity);
+    // Pulse callbacks run on its mainloop thread. A queued notification is only
+    // a wakeup: inspect the current stream, never act on a past stream's state.
+    connect(audio.get(), &Audio::healthChanged, this, [this] {
+        if (canCapture() && audio->active()) updateActivity();
+    }, Qt::QueuedConnection);
+    retry.setSingleShot(true);
+    connect(&retry, &QTimer::timeout, this, [this] {
+        if (canCapture()) updateActivity();
     });
     connect(&packs, &Packs::installed, this, [this](const QString &id) {
-        if (id == selected && (active || audio.active())) {
+        if (id == selected && (active || audio->active())) {
             if (!loadSound()) { setEnabled(false); save(); }
         }
     });
@@ -50,20 +60,42 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor)
     });
     connectionTimeout.setSingleShot(true);
     connect(&connectionTimeout, &QTimer::timeout, this, [this] {
-        if (!audio.ready() && active) {
-            lastError = audio.error().isEmpty() ? "Audio connection timed out. Check PipeWire and try again."
-                                                : audio.error();
-            setEnabled(false);
-            save();
-        }
+        if (canCapture() && audio->active() && !audio->ready())
+            retryOutput(audio->outputFailed() ? audio->error() : "Audio connection timed out. Check PipeWire/PulseAudio.");
     });
     if (restoreEnabled) setEnabled(true);
 }
 
+bool Engine::canCapture() const {
+    return enabled && session->state() == SessionLock::Unlocked;
+}
+
+void Engine::updateActivity() {
+    if (!syncActivity()) { setEnabled(false); save(); }
+}
+
+void Engine::retryOutput(const QString &error) {
+    recoveryError = error;
+    active = false;
+    keyboard.stop();
+    connectionTimeout.stop();
+    audio->stop();
+    if (canCapture()) {
+        retry.start(retryDelay);
+        retryDelay = std::min(retryDelay * 2, 8000);
+    }
+}
+
 bool Engine::loadSound() {
-    if (!audio.start(packs.path(selected), packs.mapping(selected))) {
-        lastError = audio.error();
-        audio.stop();
+    active = false;
+    keyboard.stop();
+    if (!audio->start(packs.path(selected), packs.mapping(selected))) {
+        if (audio->outputFailed()) {
+            retryOutput(audio->error());
+            return true;
+        }
+        lastError = audio->error();
+        audio->stop();
         return false;
     }
     connectionTimeout.start(3000);
@@ -77,20 +109,31 @@ bool Engine::setEnabled(bool value) {
 }
 
 bool Engine::syncActivity() {
-    if (!enabled || session->state() != SessionLock::Unlocked) {
+    if (!canCapture()) {
+        retry.stop();
+        retryDelay = InitialRetryDelay;
+        recoveryError.clear();
         active = false;
         keyboard.stop();
         connectionTimeout.stop();
         previewTimeout.stop();
-        audio.stop();
+        audio->stop();
         previewAudio.stop();
         return true;
     }
-    if (active) return true;
-    if (!loadSound()) return false;
+    if (retry.isActive()) return true;
+    if (!audio->active()) return loadSound();
+    if (audio->outputFailed()) {
+        retryOutput(audio->error());
+        return true;
+    }
+    if (!audio->ready() || active) return true;
+    connectionTimeout.stop();
+    recoveryError.clear();
+    retryDelay = InitialRetryDelay;
     if (!keyboard.start()) {
         lastError = keyboard.error();
-        audio.stop();
+        audio->stop();
         return false;
     }
     active = true;
@@ -117,12 +160,13 @@ bool Engine::save() {
 
 QJsonObject Engine::status() const {
     QString error = lastError.isEmpty() ? packs.error() : lastError;
-    if (!audio.error().isEmpty()) error = audio.error();
+    if (lastError.isEmpty() && !recoveryError.isEmpty()) error = recoveryError;
+    if (!audio->error().isEmpty()) error = audio->error();
     if (!previewAudio.error().isEmpty()) error = previewAudio.error();
     if (active && keyboard.count() == 0) error = keyboard.error();
     if (enabled && session->state() == SessionLock::Unknown && error.isEmpty())
         error = "Keyboard sounds paused: waiting for compositor lock state.";
-    return {{"ok", error.isEmpty()}, {"enabled", enabled}, {"ready", audio.ready()},
+    return {{"ok", error.isEmpty()}, {"enabled", enabled}, {"ready", audio->ready()},
             {"selected", selected}, {"volume", volume}, {"favorites", QJsonArray::fromStringList(favorites)},
             {"perKey", packs.perKey(selected)},
             {"releaseSounds", packs.hasReleases(selected)},
@@ -166,7 +210,7 @@ QJsonObject Engine::command(const QStringList &args) {
         if (packs.path(args[1]).isEmpty()) lastError = "Sound is not installed.";
         else {
             selected = args[1];
-            if (active || audio.active()) {
+            if (active || audio->active()) {
                 if (!loadSound()) setEnabled(false);
             }
             save();
@@ -178,7 +222,7 @@ QJsonObject Engine::command(const QStringList &args) {
             lastError = "Volume must be an integer between 0 and 100.";
         else {
             volume = percent;
-            audio.setVolume(volume);
+            audio->setVolume(volume);
             previewAudio.setVolume(volume);
             save();
         }

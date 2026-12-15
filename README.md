@@ -284,8 +284,10 @@ journalctl --user -u omonkey
 omarchy-shell local.omonkey open
 ```
 
-Restart after changing audio servers or recovering from output errors:
-`systemctl --user restart omonkey`. Preferences persist across restarts.
+If the audio server disconnects, Omonkey closes keyboard capture. While feedback
+is enabled and the session is unlocked, it retries automatically, waiting up to
+eight seconds between attempts. Capture resumes only after playback is ready;
+there is no need to restart the service.
 Use `./bin/install` after source changes to update the installed copy.
 Tests exercise lock/unlock/start-locked/disconnect events against a real
 Wayland protocol fixture, without locking the user's screen.

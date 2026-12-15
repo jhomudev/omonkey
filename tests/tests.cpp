@@ -10,9 +10,113 @@
 #include <linux/input.h>
 #include "lockserver.h"
 
+class SimulatedOutput final : public Audio {
+public:
+    bool start(const QString &path, const QJsonObject &) override {
+        ++attempts;
+        sound = path;
+        playing = false;
+        connected = available;
+        failed = !available;
+        return connected;
+    }
+    void stop() override { connected = playing = failed = false; }
+    bool ready() const override { return playing; }
+    bool active() const override { return connected; }
+    bool outputFailed() const override { return failed; }
+    QString error() const override { return failed ? "Output disconnected" : QString(); }
+    void change(bool up) {
+        available = playing = up;
+        failed = !up;
+        emit healthChanged();
+    }
+    bool available = true, connected = false, playing = false, failed = false;
+    int attempts = 0;
+    QString sound;
+};
+
 class OmonkeyTests : public QObject {
     Q_OBJECT
 private slots:
+    void playbackRecovery_data() {
+        QTest::addColumn<int>("pause");
+        QTest::newRow("off") << -1;
+        QTest::newRow("locked") << int(SessionLock::Locked);
+        QTest::newRow("unknown") << int(SessionLock::Unknown);
+    }
+    void playbackRecovery() {
+        QFETCH(int, pause);
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Unlocked);
+        auto fake = std::make_unique<SimulatedOutput>();
+        auto *output = fake.get();
+        Engine engine(temporary.path(), nullptr, &session, std::move(fake));
+        auto *keyboard = engine.findChild<Keyboard *>();
+        QVERIFY(keyboard);
+        // Select a unique nonexistent device, never an actual keyboard.
+        const QString id = "by-id/" + QFileInfo(temporary.path()).fileName() + "-event-kbd";
+        QVERIFY(engine.command({"keyboard", id})["ok"].toBool());
+        QVERIFY(engine.command({"on"})["enabled"].toBool());
+        QVERIFY(!keyboard->active);
+        output->change(true);
+        QTRY_VERIFY(keyboard->active);
+        output->change(false);
+        QTRY_VERIFY(!keyboard->active);
+        QVERIFY(engine.status()["enabled"].toBool());
+        QCOMPARE(engine.status()["error"].toString(), QString("Output disconnected"));
+        QTRY_COMPARE(output->attempts, 2);
+        engine.command({"select", "cherrymx-blue-abs"});
+        output->available = true;
+        QTRY_COMPARE(output->attempts, 3);
+        QCOMPARE(output->sound, QString(":/sounds/cherrymx-blue-abs.wav"));
+        QVERIFY(!keyboard->active);
+        output->change(true);
+        QTRY_VERIFY(keyboard->active);
+        QVERIFY(engine.status()["ready"].toBool());
+        output->change(false);
+        QTRY_VERIFY(!keyboard->active);
+        if (pause < 0) engine.command({"off"});
+        else session.setState(SessionLock::State(pause));
+        output->healthChanged(); // stale notification during a canceled retry
+        QTest::qWait(600);
+        QCOMPARE(output->attempts, 3);
+        QVERIFY(!keyboard->active);
+        QCOMPARE(engine.status()["enabled"].toBool(), pause >= 0);
+        if (pause >= 0) {
+            output->available = true;
+            session.setState(SessionLock::Unlocked);
+            QCOMPARE(output->attempts, 4);
+            QVERIFY(!keyboard->active);
+            output->change(true);
+            QTRY_VERIFY(keyboard->active);
+        }
+    }
+    void stalePlaybackReadyAndConnectionTimeout() {
+        QTemporaryDir temporary;
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Unlocked);
+        auto fake = std::make_unique<SimulatedOutput>();
+        auto *output = fake.get();
+        Engine engine(temporary.path(), nullptr, &session, std::move(fake));
+        auto *keyboard = engine.findChild<Keyboard *>();
+        QVERIFY(keyboard);
+        const QString id = "by-id/" + QFileInfo(temporary.path()).fileName() + "-event-kbd";
+        QVERIFY(engine.command({"keyboard", id})["ok"].toBool());
+        QVERIFY(engine.command({"toggle"})["enabled"].toBool());
+        output->change(true);
+        QVERIFY(engine.command({"select", "cherrymx-blue-abs"})["ok"].toBool());
+        QCoreApplication::sendPostedEvents(&engine, QEvent::MetaCall);
+        QVERIFY(!keyboard->active);
+        QCOMPARE(output->attempts, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(output->attempts, 3, 5000);
+        QVERIFY(!keyboard->active);
+        QCOMPARE(engine.status()["error"].toString(), QString("Audio connection timed out. Check PipeWire/PulseAudio."));
+        output->change(true);
+        QTRY_VERIFY(keyboard->active);
+        QVERIFY(engine.command({"off"})["ok"].toBool());
+        QVERIFY(!keyboard->active);
+    }
     void releasePreferencePersists() {
         QTemporaryDir temporary;
         {

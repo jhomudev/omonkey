@@ -168,13 +168,18 @@ void Audio::stop() {
     loadError.clear();
 }
 
+void Audio::fail(int code) {
+    isReady = false;
+    if (!failure.exchange(code)) emit healthChanged();
+}
+
 void Audio::contextChanged(pa_context *context, void *data) {
     auto *audio = static_cast<Audio *>(data);
     const auto state = pa_context_get_state(context);
     if (state == PA_CONTEXT_READY) {
         const pa_sample_spec format{PA_SAMPLE_S16LE, 48000, 1};
         audio->stream = pa_stream_new(context, "Keyboard feedback", &format, nullptr);
-        if (!audio->stream) { audio->failure = pa_context_errno(context); return; }
+        if (!audio->stream) { audio->fail(pa_context_errno(context)); return; }
         pa_stream_set_state_callback(audio->stream, streamChanged, audio);
         pa_stream_set_write_callback(audio->stream, write, audio);
         // Request a 10 ms overall target; the server and hardware decide actual latency.
@@ -183,19 +188,21 @@ void Audio::contextChanged(pa_context *context, void *data) {
         pa_cvolume_set(&volume, 1, pa_sw_volume_from_linear(0.35));
         if (pa_stream_connect_playback(audio->stream, nullptr, &buffer,
                                        PA_STREAM_ADJUST_LATENCY, &volume, nullptr) < 0)
-            audio->failure = pa_context_errno(context);
+            audio->fail(pa_context_errno(context));
     } else if (state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED) {
-        audio->isReady = false;
-        audio->failure = PA_ERR_CONNECTIONTERMINATED;
+        audio->fail(PA_ERR_CONNECTIONTERMINATED);
     }
 }
 
 void Audio::streamChanged(pa_stream *stream, void *data) {
     auto *audio = static_cast<Audio *>(data);
     const auto state = pa_stream_get_state(stream);
-    audio->isReady = state == PA_STREAM_READY;
     if (state == PA_STREAM_FAILED || state == PA_STREAM_TERMINATED)
-        audio->failure = PA_ERR_BADSTATE;
+        audio->fail(PA_ERR_BADSTATE);
+    else if (state == PA_STREAM_READY && !audio->outputFailed()) {
+        audio->isReady = true;
+        emit audio->healthChanged();
+    }
 }
 
 void Audio::write(pa_stream *stream, size_t bytes, void *data) {
@@ -205,14 +212,14 @@ void Audio::write(pa_stream *stream, size_t bytes, void *data) {
         void *buffer = nullptr;
         size_t count = std::min(bytes, size_t(4096));
         if (pa_stream_begin_write(stream, &buffer, &count) < 0 || !buffer) {
-            audio->failure = PA_ERR_IO;
+            audio->fail(PA_ERR_IO);
             return;
         }
         count -= count % 2;
         if (!count) { pa_stream_cancel_write(stream); return; }
         audio->mixer.render(static_cast<qint16 *>(buffer), count / 2);
         if (pa_stream_write(stream, buffer, count, nullptr, 0, PA_SEEK_RELATIVE) < 0) {
-            audio->failure = PA_ERR_IO;
+            audio->fail(PA_ERR_IO);
             return;
         }
         bytes -= count;
@@ -236,6 +243,6 @@ void Audio::play(unsigned key, bool released, bool preview) {
 QString Audio::error() const {
     if (!loadError.isEmpty()) return loadError;
     const auto code = failure.load();
-    return code ? QString("Audio output failed: %1. Check PipeWire/PulseAudio and toggle Omonkey off/on.")
+    return code ? QString("Audio output failed: %1. Check PipeWire/PulseAudio.")
                       .arg(QString::fromUtf8(pa_strerror(code))) : QString();
 }
