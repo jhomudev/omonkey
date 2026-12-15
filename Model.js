@@ -72,6 +72,31 @@ function searchPacks(state, query, favoritesOnly) {
   })
 }
 
+// Return one advisory, not a device probe. The daemon reports input errors as
+// text, so recognize only its specific messages, never a substring of an error.
+function soundDiagnostic(connected, state) {
+  if (!connected) return "serviceUnavailable"
+  if (state.paused === true)
+    return state.pauseReason === "locked" ? "paused" : "lockUnknown"
+  if (state.captureActive === false) {
+    if (state.error === "Keyboard access denied. Grant read access to keyboard input devices, then sign in again.")
+      return "diagDenied"
+    if (state.error === "No readable keyboard found. Connect a keyboard and try again.")
+      return "diagNoReadable"
+  }
+  if (state.enabled === false) return "off"
+  if (state.volume === 0) return "diagMuted"
+  if (state.captureActive === false && state.keyboardSelection && state.keyboardSelection !== "all"
+      && Array.isArray(state.keyboardDevices)
+      && !state.keyboardDevices.some(function(device) { return device.id === state.keyboardSelection }))
+    return "diagNotListed"
+  if (state.ready === false) return "audioIdle"
+  if (state.captureActive === false) return "diagInactive"
+  if (state.enabled === true && state.paused === false && state.ready === true && state.captureActive === true)
+    return "diagListening"
+  return "diagUnknown"
+}
+
 function revealPosition(current, viewport, content, top, height) {
   var target = current
   if (top < current || height > viewport) target = top

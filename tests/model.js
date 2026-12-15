@@ -55,4 +55,25 @@ assert.equal(model.revealPosition(100, 200, 600, 150, 40), 100)
 assert.equal(model.revealPosition(0, 200, 600, 550, 80), 400)
 assert.equal(model.revealPosition(0, 200, 100, 80, 40), 0)
 assert.equal(model.revealPosition(0, 200, 600, 100, 250), 100)
-console.log("UI model: 33 assertions passed")
+const denial = "Keyboard access denied. Grant read access to keyboard input devices, then sign in again."
+const listening = { enabled: true, paused: false, ready: true, captureActive: true,
+  keyboardSelection: "all", keyboardDevices: [], volume: 75 }
+const cases = [
+  [false, { error: denial }, "serviceUnavailable"],
+  [true, { paused: true, pauseReason: "locked", ready: false }, "paused"],
+  [true, { paused: true, pauseReason: "session-unavailable" }, "lockUnknown"],
+  [true, { error: denial, enabled: false, captureActive: false }, "diagDenied"],
+  [true, { enabled: false, ready: false }, "off"],
+  [true, { volume: 0 }, "diagMuted"],
+  [true, { keyboardSelection: "by-id/missing-event-kbd", captureActive: false }, "diagNotListed"],
+  [true, { captureActive: false, error: "No readable keyboard found. Connect a keyboard and try again." }, "diagNoReadable"],
+  [true, { ready: false, captureActive: false }, "audioIdle"],
+  [true, { captureActive: false, keyboardSelection: "by-id/test-event-kbd",
+    keyboardDevices: [{ id: "by-id/test-event-kbd" }], error: "unrelated permission error" }, "diagInactive"],
+  [true, { captureActive: false }, "diagInactive"],
+  [true, {}, "diagListening"]
+]
+for (const [connected, changes, expected] of cases)
+  assert.equal(model.soundDiagnostic(connected, { ...listening, ...changes }), expected)
+assert.equal(model.soundDiagnostic(true, { enabled: true }), "diagUnknown")
+console.log(`UI model passed, including ${cases.length + 1} sound diagnostic cases`)

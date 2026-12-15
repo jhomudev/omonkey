@@ -25,6 +25,12 @@ ColumnLayout {
     font.pixelSize: Style.font.caption
   }
   PanelSeparator { Layout.fillWidth: true }
+  OmonkeyText { Layout.fillWidth: true; text: view.labels.t("whyNoSound"); font.bold: true }
+  OmonkeyText {
+    Layout.fillWidth: true
+    text: view.labels.t(Model.soundDiagnostic(view.controller.connected, view.controller.daemonState))
+  }
+  PanelSeparator { Layout.fillWidth: true }
   OmonkeyText { text: view.labels.t("audioStatus"); font.bold: true }
   OmonkeyText {
     Layout.fillWidth: true
