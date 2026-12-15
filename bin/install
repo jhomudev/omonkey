@@ -2,8 +2,11 @@
 set -euo pipefail
 
 # Shared by both entry points so ownership checks and the asset list stay in sync.
+omonkey_locales() { locales=(i18n/*.json); }
 omonkey_ownership() {
-  python3 - "$1" <<'PY'
+  omonkey_locales
+  python3 - "$1" "${locales[@]}" <<'PY'
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -22,11 +25,13 @@ marker = plugin / ".omonkey-install"
 binary = home / ".local/bin/omonkey"
 unit = config / "systemd/user/omonkey.service"
 shell = config / "omarchy/shell.json"
-plugin_files = ("manifest.json", "Model.js", "i18n/en.json", "i18n/es.json", "LICENSE",
+plugin_files = ("manifest.json", "Model.js", "LICENSE",
                 "THIRD_PARTY_NOTICES.md", "OmonkeyButton.qml", "OmonkeyText.qml", "Playback.qml",
                 "Library.qml", "Settings.qml", "Panel.qml")  # Entry point last.
 assets = {"build/omonkey": (binary, 0o755), "systemd/omonkey.service": (unit, 0o644),
           **{name: (plugin / name, 0o644) for name in plugin_files}}
+fixed = set(assets)
+incoming = dict.fromkeys((*sys.argv[2:], *assets))
 format_id = "omonkey-ownership-v1"
 
 
@@ -61,10 +66,18 @@ def ownership():
     try:
         regular(marker)
         data = json.loads(marker.read_bytes())
-        files = data["sha256"]
-        if (data["format"] != format_id or not isinstance(files, dict) or files.keys() != assets.keys()
-                or any(not isinstance(s, str) or not re.fullmatch(r"[a-f0-9]{64}", s) for s in files.values())):
+        records = [data["sha256"]] + ([data["pending"]] if "pending" in data else [])
+        if data["format"] != format_id:
             raise ValueError
+        files = {}
+        for record in records:
+            if not isinstance(record, dict) or not fixed <= record.keys():
+                raise ValueError
+            for name, value in record.items():
+                if ((name not in fixed and not re.fullmatch(r"i18n/[^./][^/]*\.json", name))
+                        or not re.fullmatch(r"[a-f0-9]{64}", value)):
+                    raise ValueError
+                files.setdefault(name, set()).add(value)
     except (ValueError, OSError, KeyError, TypeError):
         raise ValueError("Unrecognized Omonkey ownership marker; no installation files changed.") from None
     return files
@@ -81,7 +94,7 @@ def classify(files):
             entry = regular(path)
             if entry is None:
                 continue
-            if stat.S_IMODE(entry.st_mode) == mode and digest(path.read_bytes()) == files[name]:
+            if stat.S_IMODE(entry.st_mode) == mode and digest(path.read_bytes()) in files.get(name, ()):
                 owned.add(path)
                 continue
         except (ValueError, OSError):
@@ -95,17 +108,15 @@ def run(*args, check=True):
     return subprocess.run(args, check=check)
 
 
-def write(path, content, mode):
+def stage_file(stack, path, content, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".omonkey-", delete=False) as tmp:
         stage = Path(tmp.name)
-        try:
-            tmp.write(content)
-            tmp.flush()
-            os.fchmod(tmp.fileno(), mode)
-            stage.replace(path)
-        finally:
-            stage.unlink(missing_ok=True)
+        stack.callback(stage.unlink, missing_ok=True)
+        tmp.write(content)
+        tmp.flush()
+        os.fchmod(tmp.fileno(), mode)
+    return stage
 
 
 def shortcut(action):
@@ -117,9 +128,10 @@ def shortcut(action):
             raise ValueError(f"Omonkey: bindings file not found: {bindings}")
         subprocess.run([sys.executable, "tools/shortcut.py", action], check=True,
                        env=dict(os.environ, XDG_CONFIG_HOME=str(config)))
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
-        if not isinstance(error, subprocess.CalledProcessError):
-            print(error, file=sys.stderr)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)  # The shortcut helper already printed its diagnostic.
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
         message = ("Omonkey was installed, but its optional shortcut was not installed."
                    if action == "install" else "Omonkey's optional shortcut could not be removed.")
         print(f"Warning: {message}", file=sys.stderr)
@@ -141,26 +153,42 @@ def install(files):
         if conflicts:
             return 1
 
-    contents = {name: Path(name).read_bytes() for name in assets}
+    contents = {name: Path(name).read_bytes() for name in incoming}
     shell_info = regular(shell)
+    bindings_present = os.path.lexists(config / "hypr/bindings.lua")
+    if bindings_present:
+        shortcut("install")
     if shell_info is not None:
         backup = shell.with_name(f"shell.json.omonkey-{time.time_ns()}.bak")
         original = shell.read_bytes()
         with backup.open("xb") as target:
             os.fchmod(target.fileno(), stat.S_IMODE(shell_info.st_mode))
             target.write(original)
-    if unit in owned:
-        run("systemctl", "--user", "stop", "omonkey.service", check=False)
-    for name, (path, mode) in assets.items():
-        write(path, contents[name], mode)
-    record = {"format": format_id, "sha256": {name: digest(data) for name, data in contents.items()}}
-    write(marker, (json.dumps(record) + "\n").encode(), 0o600)
+    with ExitStack() as stack:
+        staged = {assets[n][0]: stage_file(stack, assets[n][0], data, assets[n][1]) for n, data in contents.items()}
+        record = {"format": format_id, "sha256": {n: digest(data) for n, data in contents.items()}}
+        def stage_record(record):
+            return stage_file(stack, marker, (json.dumps(record) + "\n").encode(), 0o600)
+        final = stage_record(record)
+        if files is not None:
+            # Collapse any previous interrupted upgrade to the verified on-disk generation.
+            previous = {n: digest(assets[n][0].read_bytes()) if assets[n][0] in owned else min(values)
+                        for n, values in files.items()}
+            stage_record(dict(record, sha256=previous, pending=record["sha256"])).replace(marker)
+        if unit in owned:
+            subprocess.run(["systemctl", "--user", "stop", "omonkey.service"], stderr=subprocess.DEVNULL)
+        for path, stage in staged.items():
+            stage.replace(path)
+        for path in owned - staged.keys():
+            path.unlink()
+        final.replace(marker)
     run("systemctl", "--user", "daemon-reload")
     run("systemctl", "--user", "enable", "--now", "omonkey.service")
     run("omarchy-shell", "shell", "rescanPlugins")
     run("omarchy", "plugin", "enable", "local.omonkey")
     run("omarchy", "restart", "shell")  # Omarchy 4.5 can retain cached QML after a rescan.
-    shortcut("install")
+    if not bindings_present:
+        shortcut("install")
     print("Omonkey installed. Open its keyboard icon in the bar. First use starts off; existing preferences are preserved.")
     return 0
 
@@ -169,13 +197,15 @@ def uninstall(files):
     if files is None:
         raise ValueError("No managed Omonkey installation found.")
     owned, conflicts = classify(files)
-    if ({plugin / "manifest.json", plugin / "Panel.qml"} <= owned
-            and not any(plugin in path.parents for path in conflicts)):
+    shortcut("uninstall")
+    identity = {plugin / "manifest.json", plugin / "Panel.qml"}
+    if any(plugin in path.parents for path in conflicts):
+        owned -= identity  # Keep the disable operation possible on retry.
+    elif identity <= owned:
         regular(shell)
         run("omarchy", "plugin", "disable", "local.omonkey")
     if unit in owned:
         run("systemctl", "--user", "disable", "--now", "omonkey.service")
-    shortcut("uninstall")
     for path, _ in assets.values():
         if path in owned:
             path.unlink()
@@ -193,6 +223,8 @@ def uninstall(files):
 
 try:
     files = ownership()
+    names = (files or {}).keys() | (incoming.keys() if sys.argv[1] == "install" else set())
+    assets.update({name: (plugin / name, 0o644) for name in sorted(names - fixed)})
     sys.exit(install(files) if sys.argv[1] == "install" else uninstall(files))
 except (ValueError, OSError, subprocess.CalledProcessError) as error:
     sys.exit(str(error))

@@ -25,10 +25,10 @@ contents of the incoming release.
   can move those files somewhere safe and retry. If the unit or plugin was
   replaced, inspect and handle its running or enabled state separately. A
   successful uninstall removes the marker.
-- The shortcut is optional. If the bindings file is missing or unsafe, all
-  candidates conflict, or setup otherwise fails, installation succeeds with
-  a warning. Uninstall also warns if it can't remove the shortcut; it doesn't
-  remove an edited shortcut block. Check your bindings if you see a warning.
+- A missing or unsafe bindings file skips shortcut setup with a warning.
+  If shortcut selection or verification fails, installation stops before
+  replacing managed assets. An edited shortcut block likewise stops uninstall
+  before services are disabled or managed assets removed.
 
 **Legacy installs:** An empty `.omonkey-install` from an older release, or a
 malformed or unsupported marker, does not prove ownership of any file. Neither
@@ -44,4 +44,6 @@ indistinguishable from the original file. Don't run the scripts concurrently or
 edit the managed paths while they're running. Systemd overrides and external
 Omarchy settings are not recorded assets. Individual file replacements are
 atomic, but the full operation, including service and plugin commands, is not
-transactional. If interrupted, inspect the reported conflicts before retrying.
+transactional. Upgrades stage the incoming files before stopping the service.
+During replacement the marker recognizes both verified old and staged contents;
+retry an interrupted upgrade with the same bundle to finish it.

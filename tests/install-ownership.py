@@ -44,6 +44,7 @@ case "$name $*" in
  'hyprctl -j locked') echo '{"locked":false}';;
  'hyprctl configerrors') ;;
  'hyprctl -j binds') echo '[{"modmask":76,"key":"k"},{"modmask":69,"key":"k"},{"modmask":76,"key":"m"},{"modmask":76,"key":"f12"}]';;
+ 'systemctl --user stop omonkey.service') echo "$name $*" >> "$CALLS"; echo 'stop failed' >&2; exit 1;;
  'omarchy plugin validate .') ;;
  *) echo "$name $*" >> "$CALLS";;
 esac
@@ -147,15 +148,77 @@ esac
                     f"Omonkey: unsafe directory: {parent}\n")
         self.assertEqual((self.snapshot(), self.calls()), (before, ""))
 
-    def test_shortcut_conflicts_warn_without_failing_install(self):
+    def test_locale_changes_and_pending_disable(self):
+        old = self.put(self.source / "i18n/fr.json", "old")
+        self.install("--prebuilt")
+        self.assertEqual((self.plugin / "i18n/fr.json").read_text(), "old")
+        old.unlink()
+        self.put(self.source / "i18n/de.json", "new")
+        collision = self.put(self.plugin / "i18n/de.json", "user locale")
+        before, calls = self.snapshot(), self.calls()
+        self.expect(self.invoke("install", "--prebuilt"), 1, "",
+                    f"Omonkey: preserving modified or unsafe asset: {collision}\n")
+        self.assertEqual((self.snapshot(), self.calls()), (before, calls))
+        collision.unlink()
+        self.install("--prebuilt")
+        self.assertFalse((self.plugin / "i18n/fr.json").exists())
+        locale = self.plugin / "i18n/de.json"
+        self.assertEqual(locale.read_text(), "new")
+        (self.source / "i18n/de.json").unlink()  # Uninstall follows the installed marker.
+        locale.write_text("edited")
+        self.expect(self.invoke("uninstall"), 1, "", f"Omonkey: preserving modified or unsafe asset: {locale}\n")
+        self.assertNotIn("plugin disable", self.calls())
+        for name in ("manifest.json", "Panel.qml"):
+            self.assertEqual((self.plugin / name).read_bytes(), (self.source / name).read_bytes())
+        locale.unlink()
+        self.expect(self.invoke("uninstall"), 0, REMOVED, "")
+        self.assertEqual(self.calls().count("plugin disable local.omonkey"), 1)
+
+    def test_failed_stage_and_partial_replace_are_retryable(self):
+        self.install("--prebuilt")
+        calls = self.calls()
+        for name in ("Model.js", "Panel.qml"):
+            (self.source / name).write_text("updated")
+        hooks = self.source / "hooks"
+        self.put(hooks / "sitecustomize.py", '''import os, pathlib, tempfile
+orig, replace = tempfile.NamedTemporaryFile, pathlib.Path.replace
+def stage(*a, **kw):
+    if os.getenv("FAULT") == "stage" and pathlib.Path(kw["dir"]).name == "local.omonkey":
+        raise OSError("stage failed")
+    return orig(*a, **kw)
+def publish(self, dst):
+    if os.getenv("FAULT") == "publish" and dst.name == "Panel.qml": raise OSError("publish failed")
+    return replace(self, dst)
+tempfile.NamedTemporaryFile, pathlib.Path.replace = stage, publish
+''')
+        self.env.update(PYTHONPATH=str(hooks), FAULT="stage")
+        self.expect(self.invoke("install", "--prebuilt"), 1, "", "stage failed\n")
+        self.assertEqual(self.calls(), calls)
+        self.env["FAULT"] = "publish"
+        result = self.invoke("install", "--prebuilt")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("publish failed\n", result.stderr)
+        self.assertEqual((self.plugin / "Model.js").read_text(), "updated")
+        del self.env["FAULT"]
+        self.install("--prebuilt")
+        self.assertEqual((self.plugin / "Panel.qml").read_text(), "updated")
+
+    def test_edited_shortcut_rejects_uninstall(self):
+        self.install("--prebuilt")
+        self.put(self.bindings, "-- >>> Omonkey shortcut\nmodified\n-- <<< Omonkey shortcut\n")
+        before, calls = self.snapshot(), self.calls()
+        self.expect(self.invoke("uninstall"), 1, "", "Modified Omonkey shortcut block; no changes made.\n")
+        self.assertEqual((self.snapshot(), self.calls()), (before, calls))
+
+    def test_shortcut_conflicts_reject_before_install(self):
         self.put(self.bindings, "-- user bindings\n")
-        self.expect(self.invoke("install", "--prebuilt"), 0, INSTALLED,
-                    "No unused Omonkey shortcut found. Existing shortcuts were not replaced.\n"
-                    "Warning: Omonkey was installed, but its optional shortcut was not installed.\n")
+        before = self.snapshot()
+        self.expect(self.invoke("install", "--prebuilt"), 1, "",
+                    "No unused Omonkey shortcut found. Existing shortcuts were not replaced.\n")
+        self.assertEqual((self.snapshot(), self.calls()), (before, ""))
         self.assertEqual(self.bindings.read_text(), "-- user bindings\n")
         self.assertEqual(list(self.bindings.parent.iterdir()), [self.bindings])
-        self.assertTrue(self.marker.is_file())
-        self.assertIn("systemctl --user enable --now omonkey.service\n", self.calls())
+        self.assertFalse(self.marker.exists())
 
 
 if __name__ == "__main__":
