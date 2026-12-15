@@ -6,4 +6,6 @@
 
 Accepted imports return an opaque `importId`. `omonkey import-status <importId>` returns `importing: true` while that request is pending. Once `importing` is false, `ok` and `error` describe its outcome. `busy` still describes the whole library. The daemon retains up to 32 completed results in memory; an unknown, expired or pre-restart ID returns an error rather than another import's result.
 
+With an older daemon that accepts an explicit-path import without an `importId`, the CLI does not submit the path again. It polls `status` until `busy` is false and returns that final health result. Such daemons cannot report success or failure for an individual import.
+
 Use `omonkey status` for overall daemon health. Its `ok`, `error`, `busy` and `importing` keep their original meanings. Like other control commands, both forms accept `--json`.

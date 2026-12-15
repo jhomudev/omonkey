@@ -43,6 +43,18 @@ class ImportStatus(unittest.TestCase):
         done = dict(START, importing=False, busy=True)  # concurrent download
         self.exchange(['import', PATH], [(['import', PATH], START), (QUERY, done)], done)
 
+    def test_legacy_waits_for_busy_and_returns_final_status(self):
+        accepted = dict(ok=True, error='', busy=True, importing=True)
+        pending = dict(accepted, importing=False, ok=False, error='Audio unavailable.')
+        for done in (dict(accepted, importing=False, busy=False), dict(pending, busy=False)):
+            with self.subTest(done=done):
+                self.exchange(['import', PATH], [(['import', PATH], accepted),
+                              (['status'], pending), (['status'], done)], done)
+
+    def test_rejected_import_is_not_retried(self):
+        rejected = dict(ok=False, error='Busy.', busy=True, importing=True)
+        self.exchange(['import', PATH], [(['import', PATH], rejected)], rejected)
+
     def test_conversion_error(self):
         failed = dict(START, importing=False, busy=False, ok=False, error='Invalid pack.')
         self.exchange(['import', PATH], [(['import', PATH], START), (QUERY, failed)], failed)

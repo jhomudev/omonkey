@@ -80,20 +80,22 @@ int main(int argc, char **argv) {
         if (object.isEmpty()) return print({{"ok", false}, {"error", "Invalid daemon response."}});
         // An explicit path blocks until conversion finishes; the panel's
         // chooser-driven import stays asynchronous so its UI keeps responding.
-        if (importing && args.size() == 2 && object["ok"].toBool() && object["importing"].toBool()) {
+        if (importing && args.size() == 2 && object["ok"].toBool()) {
+            const bool legacy = !object.contains("importId");
             const auto id = object["importId"].toString();
-            if (id.isEmpty()) return print({{"ok", false}, {"error", "Missing daemon import identity."}});
+            const QStringList poll = legacy ? QStringList{"status"} : QStringList{"import-status", id};
             QDeadlineTimer deadline(180000);
-            do {
+            while (legacy ? object["busy"].toBool() : object["ok"].toBool() && object["importing"].toBool()) {
+                if (!legacy && id.isEmpty()) return print({{"ok", false}, {"error", "Missing daemon import identity."}});
                 QThread::msleep(150);
                 if (deadline.hasExpired())
                     return print({{"ok", false}, {"error", "Timed out waiting for import."}});
-                object = send({"import-status", id}, qMin<qint64>(3000, deadline.remainingTime()));
+                object = send(poll, qMin<qint64>(3000, deadline.remainingTime()));
                 if (object.isEmpty())
                     return print({{"ok", false}, {"error", "Lost contact with Omonkey during import."}});
-                if (object["ok"].toBool() && (object["importId"].toString() != id || !object["importing"].isBool()))
+                if (!legacy && object["ok"].toBool() && (object["importId"].toString() != id || !object["importing"].isBool()))
                     return print({{"ok", false}, {"error", "Invalid daemon import result."}});
-            } while (object["ok"].toBool() && object["importing"].toBool());
+            }
         }
         return print(object);
     }
