@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
             "download <id> | import [path] | volume <0-100> | preview [id] | "
             "rename <id> <name> | remove <id> | keyboard <all|device-id> | favorite <id> <on|off> | "
             "release-sounds <on|off>\n"
-            "All control commands return JSON.\n";
+            "All control commands return JSON. import [path] waits only with a path.\n"
+            "Use import-status <importId> for an import outcome, status for overall health.\n";
         return 0;
     }
     const auto runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
@@ -58,6 +59,9 @@ int main(int argc, char **argv) {
                 if (!response.contains('\n') && !socket.waitForReadyRead(deadline.remainingTime())) break;
             }
             response += socket.readAll();
+            if (command.value(0) == "import-status" && !response.contains('\n')
+                && (deadline.hasExpired() || socket.error() == QLocalSocket::SocketTimeoutError))
+                return {{"ok", false}, {"error", "Timed out waiting for import."}};
             return QJsonDocument::fromJson(response).object();
         };
 
@@ -76,14 +80,20 @@ int main(int argc, char **argv) {
         if (object.isEmpty()) return print({{"ok", false}, {"error", "Invalid daemon response."}});
         // An explicit path blocks until conversion finishes; the panel's
         // chooser-driven import stays asynchronous so its UI keeps responding.
-        if (importing && args.size() == 2 && object["ok"].toBool() && object["busy"].toBool()) {
+        if (importing && args.size() == 2 && object["ok"].toBool() && object["importing"].toBool()) {
+            const auto id = object["importId"].toString();
+            if (id.isEmpty()) return print({{"ok", false}, {"error", "Missing daemon import identity."}});
             QDeadlineTimer deadline(180000);
-            while (object["busy"].toBool() && !deadline.hasExpired()) {
+            do {
                 QThread::msleep(150);
-                object = send({"status"}, 3000);
+                if (deadline.hasExpired())
+                    return print({{"ok", false}, {"error", "Timed out waiting for import."}});
+                object = send({"import-status", id}, qMin<qint64>(3000, deadline.remainingTime()));
                 if (object.isEmpty())
                     return print({{"ok", false}, {"error", "Lost contact with Omonkey during import."}});
-            }
+                if (object["ok"].toBool() && (object["importId"].toString() != id || !object["importing"].isBool()))
+                    return print({{"ok", false}, {"error", "Invalid daemon import result."}});
+            } while (object["ok"].toBool() && object["importing"].toBool());
         }
         return print(object);
     }

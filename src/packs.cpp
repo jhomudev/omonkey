@@ -14,6 +14,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QUuid>
 
 static constexpr qint64 MaxDownload = 4 * 1024 * 1024;
 static constexpr int MaxImportPath = 2048;
@@ -166,6 +167,7 @@ QString Packs::remove(const QString &id) {
 }
 
 void Packs::finish(const QString &error) {
+    if (importing) completedImports.insert(currentImport, new QString(error));
     lastError = error;
     downloading = false;
     importing = false;
@@ -218,9 +220,16 @@ QString Packs::install(const QString &id) {
     return {};
 }
 
+QString Packs::importError(const QString &id) const {
+    if (importing && id == currentImport) return {};
+    if (const auto *error = completedImports.object(id)) return *error;
+    return "Import result is no longer available.";
+}
+
 QString Packs::importLocal(const QString &source) {
     if (busy()) return "Another sound operation is already in progress.";
     lastError.clear();
+    currentImport = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (source.isEmpty()) {
         importing = true;
         emit changed();

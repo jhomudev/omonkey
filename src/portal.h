@@ -1,13 +1,15 @@
 #pragma once
 
+#include <QDBusContext>
 #include <QObject>
 #include <QVariantMap>
 
 class QDBusPendingCallWatcher;
+class QDBusServiceWatcher;
 
 // Minimal org.freedesktop.portal.FileChooser client. The chooser is only
 // opened on an explicit import request, never during keyboard capture.
-class Portal final : public QObject {
+class Portal final : public QObject, protected QDBusContext {
     Q_OBJECT
 public:
     explicit Portal(QObject *parent = nullptr);
@@ -25,6 +27,7 @@ private:
     void clear();
     QString pendingPath;
     QDBusPendingCallWatcher *pending = nullptr;
+    QDBusServiceWatcher *ownerWatch = nullptr;
     int generation = 0;
     bool active = false;
 };

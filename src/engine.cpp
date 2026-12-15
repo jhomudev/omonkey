@@ -142,6 +142,23 @@ QJsonObject Engine::status() const {
 QJsonObject Engine::command(const QStringList &args) {
     const QString action = args.value(0);
     if (action == "status" && args.size() == 1) return status();
+    if ((action == "import" && (args.size() == 1 || args.size() == 2))
+        || (action == "import-status" && args.size() == 2)) {
+        QString id = args.value(1);
+        QString error;
+        if (action == "import") {
+            lastError = packs.importLocal(args.value(1));
+            error = lastError;
+            id = error.isEmpty() ? packs.importId() : QString();
+        }
+        if (error.isEmpty()) error = packs.importError(id);
+        auto result = status();
+        result["importId"] = id;
+        result["importing"] = packs.isImporting() && id == packs.importId();
+        result["ok"] = error.isEmpty();
+        result["error"] = error;
+        return result;
+    }
     lastError.clear();
     if ((action == "on" || action == "off" || action == "toggle") && args.size() == 1) {
         if (setEnabled(action == "on" || (action == "toggle" && !enabled))) save();
@@ -175,8 +192,6 @@ QJsonObject Engine::command(const QStringList &args) {
             releaseEnabled = args[1] == "on";
             if (!save()) releaseEnabled = previous;
         }
-    } else if (action == "import" && (args.size() == 1 || args.size() == 2)) {
-        lastError = packs.importLocal(args.size() == 2 ? args[1] : QString());
     } else if (action == "rename" && args.size() == 3) {
         lastError = packs.rename(args[1], args[2]);
     } else if (action == "favorite" && args.size() == 3) {

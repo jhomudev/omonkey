@@ -2,6 +2,7 @@
 
 #include "portal.h"
 #include <QObject>
+#include <QCache>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -20,6 +21,8 @@ public:
     bool hasReleases(const QString &id) const;
     bool imported(const QString &id) const;
     QString importLocal(const QString &source = {});
+    QString importId() const { return currentImport; }
+    QString importError(const QString &id) const;
     QString install(const QString &id);
     QString rename(const QString &id, const QString &name);
     QString remove(const QString &id);
@@ -36,6 +39,8 @@ private:
     bool downloading = false;
     bool importing = false;
     QString lastError;
+    QString currentImport;
+    QCache<QString, QString> completedImports{32};
     QNetworkAccessManager network;
     QJsonArray catalog;
     QJsonObject names;

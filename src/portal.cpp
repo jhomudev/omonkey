@@ -7,6 +7,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QRandomGenerator>
 #include <QUrl>
 
@@ -103,13 +104,22 @@ void Portal::request(const QString &method, const QString &title, QVariantMap op
     sender.replace(QLatin1Char('.'), QLatin1Char('_'));
     const QString predicted =
         QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
+    active = true;
+    const int current = ++generation;
+    ownerWatch = new QDBusServiceWatcher(QStringLiteral("org.freedesktop.portal.Desktop"), bus,
+        QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(ownerWatch, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this, current](const QString &, const QString &oldOwner, const QString &) {
+        if (!active || generation != current || oldOwner.isEmpty()) return;
+        clear();
+        emit failed(tr("The desktop portal is unavailable."));
+    });
     if (!listen(predicted)) {
+        clear();
         emit failed(tr("Could not listen for the file chooser."));
         return;
     }
 
-    active = true;
-    const int current = ++generation;
     QDBusMessage call = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.portal.Desktop"),
         QStringLiteral("/org/freedesktop/portal/desktop"),
@@ -130,12 +140,12 @@ void Portal::request(const QString &method, const QString &title, QVariantMap op
         }
         // Older portals may return a different path than handle_token predicts.
         const auto actual = reply.value().path();
-        if (actual.isEmpty() || actual == pendingPath) return;
+        if (actual == pendingPath) return;
         QDBusConnection::sessionBus().disconnect(
             QStringLiteral("org.freedesktop.portal.Desktop"), pendingPath,
             QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
             this, SLOT(handleResponse(uint,QVariantMap)));
-        if (!listen(actual)) {
+        if (actual.isEmpty() || !listen(actual)) {
             clear();
             emit failed(tr("Could not listen for the file chooser."));
         }
@@ -151,9 +161,13 @@ bool Portal::listen(const QString &path) {
 }
 
 void Portal::handleResponse(uint response, const QVariantMap &results) {
-    if (!active) return;
+    if (!active || message().path() != pendingPath) return;
     clear();
-    if (response != 0) {
+    if (response != 0 && response != 1) {
+        emit failed(tr("The file chooser failed."));
+        return;
+    }
+    if (response == 1) {
         emit cancelled();
         return;
     }
@@ -173,6 +187,10 @@ void Portal::handleResponse(uint response, const QVariantMap &results) {
 void Portal::clear() {
     active = false;
     ++generation;
+    if (ownerWatch) {
+        ownerWatch->deleteLater();
+        ownerWatch = nullptr;
+    }
     if (pending) {
         pending->deleteLater();
         pending = nullptr;
