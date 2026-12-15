@@ -9,7 +9,8 @@ import subprocess
 import tempfile
 
 binary = str(Path("build/omonkey").resolve())
-with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp/opencode") as tmp:
+# Keep the daemon's Unix socket path short even if TMPDIR is long.
+with tempfile.TemporaryDirectory(prefix="omonkey-", dir="/tmp") as tmp:
     env = dict(os.environ, XDG_DATA_HOME=tmp, XDG_RUNTIME_DIR=tmp)
     daemon = subprocess.Popen([binary, "daemon"], env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True)

@@ -1,12 +1,14 @@
-name: Build binary bundle
+name: Checks and binary bundle
 on:
+  pull_request:
   workflow_dispatch:
   push:
+    branches: [develop]
     tags: ["v*"]
 permissions:
   contents: read
 jobs:
-  bundle:
+  checks:
     runs-on: ubuntu-latest
     container: archlinux:base
     steps:
@@ -14,14 +16,15 @@ jobs:
         run: pacman -Syu --noconfirm --needed base-devel git qt6-base libevdev libpulse wayland python ffmpeg nodejs
       - uses: actions/checkout@v4
       - name: Run automated checks
-        run: |
-          mkdir -p /tmp/opencode
-          ./bin/test
+        run: ./bin/test
       - name: Build and package
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         run: bash bin/package
       - name: Verify bundle
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         run: python3 tests/package.py
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         with:
           name: omonkey-linux-x86_64
           path: |

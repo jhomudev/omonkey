@@ -86,7 +86,7 @@ def module_available(name):
 
 class ImportTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="omonkey-import-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="omonkey-import-")
         self.root = Path(self.temp.name)
 
     def tearDown(self):
