@@ -1,0 +1,47 @@
+# Install and uninstall ownership
+
+Run `./bin/install` from a source checkout to build and install, or
+`./bin/install --prebuilt` from a release bundle. Keep the checkout or extracted
+bundle to run `./bin/uninstall` later. The ownership record is shared by both
+install modes; an upgrade uses the record from the installed version, not the
+contents of the incoming release.
+
+- A fresh install refuses an existing `~/.local/bin/omonkey`, an existing
+  `systemd/user/omonkey.service` under the config directory, or a nonempty
+  `omarchy/plugins/local.omonkey` there. The config directory is
+  `$XDG_CONFIG_HOME` (default `~/.config`). A symlink or a dangling link is not
+  evidence of ownership, and managed paths through symlinked directories are
+  not supported.
+- The plugin's `.omonkey-install` records the SHA-256 of each installed file.
+  Upgrade replaces only files that still match the record and their installed
+  modes, or restores missing files. A modified or unsafe managed path blocks
+  the whole upgrade before it changes installation files or runs lifecycle
+  commands. Unrelated files in a managed plugin directory are left alone.
+- Uninstall removes only matching files and leaves modified and unrelated
+  files, downloaded sounds, and preferences in place. It doesn't disable a
+  missing or replaced service unit or disable a plugin with changed assets.
+  Nonempty plugin directories remain. If there are modified or unsafe managed
+  paths, uninstall reports them, returns nonzero, and keeps the marker so you
+  can move those files somewhere safe and retry. If the unit or plugin was
+  replaced, inspect and handle its running or enabled state separately. A
+  successful uninstall removes the marker.
+- The shortcut is optional. If the bindings file is missing or unsafe, all
+  candidates conflict, or setup otherwise fails, installation succeeds with
+  a warning. Uninstall also warns if it can't remove the shortcut; it doesn't
+  remove an edited shortcut block. Check your bindings if you see a warning.
+
+**Legacy installs:** An empty `.omonkey-install` from an older release, or a
+malformed or unsupported marker, does not prove ownership of any file. Neither
+upgrade nor uninstall adopts it. Inspect the paths above and move the old
+binary, unit, and plugin directory out of the way after handling the old
+service/plugin state yourself. Keep anything you want to restore; then install
+fresh. Don't create or edit the ownership marker by hand.
+
+The record detects changes to file contents, installed modes, and unsafe file
+or directory types. It isn't a signature or protection against another process
+running as your user; a byte-identical replacement with the same mode is
+indistinguishable from the original file. Don't run the scripts concurrently or
+edit the managed paths while they're running. Systemd overrides and external
+Omarchy settings are not recorded assets. Individual file replacements are
+atomic, but the full operation, including service and plugin commands, is not
+transactional. If interrupted, inspect the reported conflicts before retrying.

@@ -9,10 +9,11 @@ name="omonkey-${version}-linux-x86_64"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 root="$stage/$name"
-mkdir -p "$root"/{bin,build,i18n,systemd,tools} dist
+mkdir -p "$root"/{bin,build,docs,i18n,systemd,tools} dist
 cp build/omonkey "$root/build/"
 cp bin/{install,uninstall} "$root/bin/"
 cp tools/shortcut.py "$root/tools/"
+cp docs/install-ownership.md "$root/docs/"
 cp systemd/omonkey.service "$root/systemd/"
 cp i18n/*.json "$root/i18n/"
 cp manifest.json Panel.qml Model.js LICENSE THIRD_PARTY_NOTICES.md README.md "$root/"

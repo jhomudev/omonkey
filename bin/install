@@ -1,56 +1,217 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--prebuilt" ) ]]; then
-  echo "Usage: ./bin/install [--prebuilt]" >&2
-  exit 1
-fi
-if [[ "${1:-}" == "--prebuilt" ]]; then
-  # Check architecture and shared libraries before changing the installation.
-  ./build/omonkey --help >/dev/null
-else
-  ./bin/build
-fi
-hyprctl -j locked | python3 -c 'import json,sys; state=json.load(sys.stdin); sys.exit(0 if state.get("locked") is False else "Unlock the screen before installing Omonkey.")'
-omarchy plugin validate .
-config="${XDG_CONFIG_HOME:-$HOME/.config}"
-plugin="$config/omarchy/plugins/local.omonkey"
-# Refuse to overwrite someone else's plugin or binary.
-if [[ -e "$HOME/.local/bin/omonkey" && ! -f "$plugin/.omonkey-install" ]]; then
-  echo "An unmanaged omonkey binary already exists; move it before installing." >&2
-  exit 1
-fi
-if [[ -d "$plugin" && -n "$(ls -A "$plugin")" && ! -f "$plugin/.omonkey-install" ]]; then
-  echo "An unmanaged local.omonkey plugin already exists; move it before installing." >&2
-  exit 1
-fi
-unit="$config/systemd/user/omonkey.service"
-if [[ -e "$unit" || -L "$unit" ]]; then
-  if [[ ! -f "$plugin/.omonkey-install" || ! -f "$unit" || -L "$unit" ]] ||
-      ! cmp -s systemd/omonkey.service "$unit"; then
-    echo "An unmanaged or modified omonkey.service already exists; move it before installing." >&2
+
+# Shared by both entry points so ownership checks and the asset list stay in sync.
+omonkey_ownership() {
+  python3 - "$1" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+home = Path.home()
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+plugin = config / "omarchy/plugins/local.omonkey"
+marker = plugin / ".omonkey-install"
+binary = home / ".local/bin/omonkey"
+unit = config / "systemd/user/omonkey.service"
+shell = config / "omarchy/shell.json"
+plugin_files = ("manifest.json", "Model.js", "i18n/en.json", "i18n/es.json", "LICENSE",
+                "THIRD_PARTY_NOTICES.md", "OmonkeyButton.qml", "OmonkeyText.qml", "Playback.qml",
+                "Library.qml", "Settings.qml", "Panel.qml")  # Entry point last.
+assets = {"build/omonkey": (binary, 0o755), "systemd/omonkey.service": (unit, 0o644),
+          **{name: (plugin / name, 0o644) for name in plugin_files}}
+format_id = "omonkey-ownership-v1"
+
+
+def info(path):
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+
+
+def check_parents(path):
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError(f"Omonkey: unsafe path: {path}")
+    for parent in reversed(path.parents):
+        entry = info(parent)
+        if entry is not None and not stat.S_ISDIR(entry.st_mode):
+            raise ValueError(f"Omonkey: unsafe directory: {parent}")
+
+
+def regular(path):
+    check_parents(path)
+    entry = info(path)
+    if entry is not None and (not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1):
+        raise ValueError(f"Omonkey: unsafe file: {path}")
+    return entry
+
+
+def ownership():
+    check_parents(marker)
+    if info(marker) is None:
+        return None
+    try:
+        regular(marker)
+        data = json.loads(marker.read_bytes())
+        files = data["sha256"]
+        if (data["format"] != format_id or not isinstance(files, dict) or files.keys() != assets.keys()
+                or any(not isinstance(s, str) or not re.fullmatch(r"[a-f0-9]{64}", s) for s in files.values())):
+            raise ValueError
+    except (ValueError, OSError, KeyError, TypeError):
+        raise ValueError("Unrecognized Omonkey ownership marker; no installation files changed.") from None
+    return files
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def classify(files):
+    owned, conflicts = set(), set()
+    for name, (path, mode) in assets.items():
+        try:
+            entry = regular(path)
+            if entry is None:
+                continue
+            if stat.S_IMODE(entry.st_mode) == mode and digest(path.read_bytes()) == files[name]:
+                owned.add(path)
+                continue
+        except (ValueError, OSError):
+            pass
+        print(f"Omonkey: preserving modified or unsafe asset: {path}", file=sys.stderr)
+        conflicts.add(path)
+    return owned, conflicts
+
+
+def run(*args, check=True):
+    return subprocess.run(args, check=check)
+
+
+def write(path, content, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".omonkey-", delete=False) as tmp:
+        stage = Path(tmp.name)
+        try:
+            tmp.write(content)
+            tmp.flush()
+            os.fchmod(tmp.fileno(), mode)
+            stage.replace(path)
+        finally:
+            stage.unlink(missing_ok=True)
+
+
+def shortcut(action):
+    bindings = config / "hypr/bindings.lua"
+    try:
+        if regular(bindings) is None:
+            if action == "uninstall":
+                return
+            raise ValueError(f"Omonkey: bindings file not found: {bindings}")
+        subprocess.run([sys.executable, "tools/shortcut.py", action], check=True,
+                       env=dict(os.environ, XDG_CONFIG_HOME=str(config)))
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        if not isinstance(error, subprocess.CalledProcessError):
+            print(error, file=sys.stderr)
+        message = ("Omonkey was installed, but its optional shortcut was not installed."
+                   if action == "install" else "Omonkey's optional shortcut could not be removed.")
+        print(f"Warning: {message}", file=sys.stderr)
+
+
+def install(files):
+    if files is None:
+        check_parents(binary)
+        check_parents(unit)
+        if info(unit) is not None:
+            raise ValueError("An unmanaged or modified omonkey.service already exists; move it before installing.")
+        if info(binary) is not None:
+            raise ValueError("An unmanaged omonkey binary already exists; move it before installing.")
+        if plugin.is_dir() and any(plugin.iterdir()):
+            raise ValueError("An unmanaged local.omonkey plugin already exists; move it before installing.")
+        owned = set()
+    else:
+        owned, conflicts = classify(files)
+        if conflicts:
+            return 1
+
+    contents = {name: Path(name).read_bytes() for name in assets}
+    shell_info = regular(shell)
+    if shell_info is not None:
+        backup = shell.with_name(f"shell.json.omonkey-{time.time_ns()}.bak")
+        original = shell.read_bytes()
+        with backup.open("xb") as target:
+            os.fchmod(target.fileno(), stat.S_IMODE(shell_info.st_mode))
+            target.write(original)
+    if unit in owned:
+        run("systemctl", "--user", "stop", "omonkey.service", check=False)
+    for name, (path, mode) in assets.items():
+        write(path, contents[name], mode)
+    record = {"format": format_id, "sha256": {name: digest(data) for name, data in contents.items()}}
+    write(marker, (json.dumps(record) + "\n").encode(), 0o600)
+    run("systemctl", "--user", "daemon-reload")
+    run("systemctl", "--user", "enable", "--now", "omonkey.service")
+    run("omarchy-shell", "shell", "rescanPlugins")
+    run("omarchy", "plugin", "enable", "local.omonkey")
+    run("omarchy", "restart", "shell")  # Omarchy 4.5 can retain cached QML after a rescan.
+    shortcut("install")
+    print("Omonkey installed. Open its keyboard icon in the bar. First use starts off; existing preferences are preserved.")
+    return 0
+
+
+def uninstall(files):
+    if files is None:
+        raise ValueError("No managed Omonkey installation found.")
+    owned, conflicts = classify(files)
+    if ({plugin / "manifest.json", plugin / "Panel.qml"} <= owned
+            and not any(plugin in path.parents for path in conflicts)):
+        regular(shell)
+        run("omarchy", "plugin", "disable", "local.omonkey")
+    if unit in owned:
+        run("systemctl", "--user", "disable", "--now", "omonkey.service")
+    shortcut("uninstall")
+    for path, _ in assets.values():
+        if path in owned:
+            path.unlink()
+    if unit in owned:
+        run("systemctl", "--user", "daemon-reload")
+    if conflicts:
+        return 1  # Keep the marker so uninstall can be retried after resolving conflicts.
+    marker.unlink()
+    for path in (plugin / "i18n", plugin):
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+    print("Omonkey removed. Downloaded sounds and preferences were preserved.")
+    return 0
+
+
+try:
+    files = ownership()
+    sys.exit(install(files) if sys.argv[1] == "install" else uninstall(files))
+except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    sys.exit(str(error))
+PY
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  cd "$(dirname "$0")/.."
+  if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--prebuilt" ) ]]; then
+    echo "Usage: ./bin/install [--prebuilt]" >&2
     exit 1
   fi
+  if [[ "${1:-}" == "--prebuilt" ]]; then
+    # Check architecture and shared libraries before changing the installation.
+    ./build/omonkey --help >/dev/null
+  else
+    ./bin/build
+  fi
+  hyprctl -j locked | python3 -c 'import json,sys; state=json.load(sys.stdin); sys.exit(0 if state.get("locked") is False else "Unlock the screen before installing Omonkey.")'
+  omarchy plugin validate .
+  omonkey_ownership install
 fi
-mkdir -p "$plugin/i18n" "$HOME/.local/bin" "$config/systemd/user"
-if [[ -f "$config/omarchy/shell.json" ]]; then
-  cp -p "$config/omarchy/shell.json" "$config/omarchy/shell.json.omonkey-$(date +%Y%m%d%H%M%S).bak"
-fi
-systemctl --user stop omonkey.service 2>/dev/null || true
-install -m755 build/omonkey "$HOME/.local/bin/omonkey"
-install -m644 manifest.json Model.js "$plugin/"
-install -m644 i18n/*.json "$plugin/i18n/"
-install -m644 LICENSE THIRD_PARTY_NOTICES.md "$plugin/"
-install -m644 systemd/omonkey.service "$config/systemd/user/"
-touch "$plugin/.omonkey-install"
-install -m644 OmonkeyButton.qml OmonkeyText.qml Playback.qml Library.qml Settings.qml "$plugin/"
-# Write the entry point last to avoid loading a half-installed plugin.
-install -m644 Panel.qml "$plugin/"
-systemctl --user daemon-reload
-systemctl --user enable --now omonkey.service
-omarchy-shell shell rescanPlugins
-omarchy plugin enable local.omonkey
-# Omarchy 4.5 can retain cached QML after a plugin rescan.
-omarchy restart shell
-python3 tools/shortcut.py install
-echo "Omonkey installed. Open its keyboard icon in the bar. First use starts off; existing preferences are preserved."

@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
                  "Playback.qml", "Library.qml", "Settings.qml", "OmonkeyText.qml", "OmonkeyButton.qml",
                  "Model.js", "manifest.json", "tools/shortcut.py",
                  "i18n/en.json", "i18n/es.json", "systemd/omonkey.service",
-                 "BUILD-INFO.txt", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+                 "BUILD-INFO.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "docs/install-ownership.md"):
         assert (root / file).is_file(), file
     assert not (root / "bin/build").exists()
     result = subprocess.run([str(root / "build/omonkey"), "--help"],
@@ -51,8 +51,8 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
                             env=env, capture_output=True, text=True, timeout=10)
     assert failed.returncode != 0 and "Unlock the screen" in failed.stderr, failed.stderr
     assert not config.exists()
-    # Service ownership is checked before writes or lifecycle commands, even
-    # when the plugin marker exists but the unit was replaced or linked.
+    # An unowned service or an ambiguous legacy marker blocks installation
+    # before writes or service lifecycle commands.
     hyprctl.write_text('#!/bin/sh\nprintf \'%s\\n\' \'{"locked":false}\'\n')
     for name, script in {
         "omarchy": '#!/bin/sh\nexit 0\n',
@@ -61,10 +61,10 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
         command = fake / name
         command.write_text(script)
         command.chmod(0o755)
-    for label, managed, linked in (
+    for label, legacy, linked in (
         ("unmanaged", False, False),
-        ("modified", True, False),
-        ("linked", True, True),
+        ("linked", False, True),
+        ("legacy", True, False),
     ):
         home = Path(tmp) / label
         config = home / ".config"
@@ -78,13 +78,14 @@ with tempfile.TemporaryDirectory(prefix="omonkey-package-") as tmp:
         else:
             unit.write_bytes(original)
         plugin = config / "omarchy/plugins/local.omonkey"
-        if managed:
+        if legacy:
             plugin.mkdir(parents=True)
             (plugin / ".omonkey-install").touch()
         env.update(HOME=str(home), XDG_CONFIG_HOME=str(config))
         failed = subprocess.run(["bash", str(root / "bin/install"), "--prebuilt"],
                                 env=env, capture_output=True, text=True, timeout=10)
-        assert failed.returncode != 0 and "omonkey.service already exists" in failed.stderr, failed.stderr
+        message = ("Unrecognized Omonkey ownership marker" if legacy else "omonkey.service already exists")
+        assert failed.returncode != 0 and message in failed.stderr, failed.stderr
         assert unit.read_bytes() == original and unit.is_symlink() == linked
         assert not (home / ".local").exists(), label
         assert not (home / "systemctl-called").exists(), label
