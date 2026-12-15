@@ -92,6 +92,51 @@ private slots:
         QVERIFY(!engine.command({"favorite", "eg-oreo", "on"})["ok"].toBool());
         QVERIFY(engine.status()["favorites"].toArray().isEmpty());
     }
+    void staleKeyboardRescan_data() {
+        QTest::addColumn<bool>("restart");
+        QTest::newRow("stopped") << false;
+        QTest::newRow("restarted") << true;
+    }
+    void staleKeyboardRescan() {
+        QFETCH(bool, restart);
+        QTemporaryDir input;
+        QVERIFY(input.isValid());
+        Keyboard keyboard(nullptr, input.path());
+        const QString selection = "by-id/usb-missing-event-kbd";
+        const QString waiting = "Waiting for the selected keyboard. No other keyboard is captured.";
+        keyboard.select(selection);
+        QVERIFY(keyboard.start());
+        QCOMPARE(keyboard.error(), waiting);
+        keyboard.queueScan();
+        keyboard.stop();
+        if (restart) QVERIFY(keyboard.start());
+
+        QSignalSpy changed(&keyboard, &Keyboard::changed);
+        QSignalSpy pressed(&keyboard, &Keyboard::pressed);
+        QSignalSpy released(&keyboard, &Keyboard::released);
+        QCoreApplication::sendPostedEvents(&keyboard, QEvent::MetaCall);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(pressed.count(), 0);
+        QCOMPARE(released.count(), 0);
+        QCOMPARE(keyboard.count(), 0);
+        QCOMPARE(keyboard.selection(), selection);
+        QCOMPARE(keyboard.error(), waiting);
+        if (restart) {
+            keyboard.queueScan();
+            QCoreApplication::sendPostedEvents(&keyboard, QEvent::MetaCall);
+            QCOMPARE(changed.count(), 1);
+            QCOMPARE(keyboard.count(), 0);
+            QCOMPARE(keyboard.error(), waiting);
+        }
+    }
+    void keyboardAllWithoutDevicesFailsClosed() {
+        QTemporaryDir input;
+        QVERIFY(input.isValid());
+        Keyboard keyboard(nullptr, input.path());
+        QVERIFY(!keyboard.start());
+        QCOMPARE(keyboard.count(), 0);
+        QCOMPARE(keyboard.error(), QString("No readable keyboard found. Connect a keyboard and try again."));
+    }
     void keyboardIdentityAndDiscovery() {
         QVERIFY(Keyboard::validSelection("all"));
         QVERIFY(Keyboard::validSelection("by-id/usb-example-event-kbd"));

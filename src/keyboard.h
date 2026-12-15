@@ -32,17 +32,28 @@ signals:
     void released(unsigned key);
     void changed();
 private:
+    friend class OmonkeyTests;
+    Keyboard(QObject *parent, const QString &inputRoot);
+
     struct Device {
         QString path;
+        quint64 id;
         int fd;
         libevdev *evdev;
         QSocketNotifier *notifier;
         bool syncing = false;
         std::bitset<256> held{};
     };
-    void scan();
-    void drain(int fd);
+    void scan(quint64 generation);
+    void queueScan();
+    static void closeDevice(Device &device);
+    Device *activeDevice(quint64 id);
+    void drain(quint64 id);
+    const QString inputRoot;
     bool active = false;
+    quint64 generation = 0;
+    quint64 nextDeviceId = 0;
+    QMetaObject::Connection watchConnection;
     QString lastError;
     QString selected = "all";
     QFileSystemWatcher watcher;

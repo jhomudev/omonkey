@@ -11,10 +11,9 @@
 #include <unistd.h>
 #include <cerrno>
 
-Keyboard::Keyboard(QObject *parent) : QObject(parent) {
-    connect(&watcher, &QFileSystemWatcher::directoryChanged, this,
-            [this] { if (active) scan(); });
-}
+Keyboard::Keyboard(QObject *parent) : Keyboard(parent, QStringLiteral("/dev/input")) {}
+
+Keyboard::Keyboard(QObject *parent, const QString &inputRoot) : QObject(parent), inputRoot(inputRoot) {}
 
 Keyboard::~Keyboard() { stop(); }
 
@@ -80,9 +79,16 @@ int Keyboard::transition(unsigned type, unsigned code, int value, std::bitset<25
 }
 
 bool Keyboard::start() {
-    active = true;
-    if (watcher.directories().isEmpty()) watcher.addPath("/dev/input");
-    scan();
+    const auto current = generation;
+    if (!active) {
+        active = true;
+        watchConnection = connect(&watcher, &QFileSystemWatcher::directoryChanged, this,
+                                  [this, current] { scan(current); });
+    }
+    if (watcher.directories().isEmpty()) watcher.addPath(inputRoot);
+    scan(current);
+    // A changed() listener can stop or replace this capture during the scan.
+    if (!active || current != generation) return false;
     if (devices.empty() && selected == "all") {
         stop();
         return false;
@@ -92,32 +98,34 @@ bool Keyboard::start() {
 
 void Keyboard::stop() {
     active = false;
-    for (auto &device : devices) {
-        delete device.notifier;
-        libevdev_free(device.evdev);
-        ::close(device.fd);
-    }
+    ++generation;
+    disconnect(watchConnection);
+    for (auto &device : devices) closeDevice(device);
     devices.clear();
     if (!watcher.directories().isEmpty()) watcher.removePaths(watcher.directories());
     emit changed();
 }
 
-void Keyboard::scan() {
-    for (const auto &folder : {"/dev/input", "/dev/input/by-id", "/dev/input/by-path"})
+void Keyboard::queueScan() {
+    const auto current = generation;
+    QMetaObject::invokeMethod(this, [this, current] { scan(current); }, Qt::QueuedConnection);
+}
+
+void Keyboard::scan(quint64 current) {
+    if (!active || current != generation) return;
+    for (const auto &folder : {inputRoot, inputRoot + "/by-id", inputRoot + "/by-path"})
         if (!watcher.directories().contains(folder) && QDir(folder).exists()) watcher.addPath(folder);
-    const auto names = QDir("/dev/input").entryList({"event*"}, QDir::System);
-    const auto wanted = devicePath(selected);
+    const auto names = QDir(inputRoot).entryList({"event*"}, QDir::System);
+    const auto wanted = devicePath(selected, inputRoot);
     for (auto it = devices.begin(); it != devices.end();) {
         if (QFileInfo::exists(it->path) && it->notifier->isEnabled()
             && (selected == "all" || it->path == wanted)) { ++it; continue; }
-        it->notifier->deleteLater();
-        libevdev_free(it->evdev);
-        ::close(it->fd);
+        closeDevice(*it);
         it = devices.erase(it);
     }
     bool denied = false;
     for (const auto &name : names) {
-        const auto path = "/dev/input/" + name;
+        const auto path = inputRoot + "/" + name;
         if (selected != "all" && path != wanted) continue;
         bool found = false;
         for (const auto &device : devices) found |= device.path == path;
@@ -134,8 +142,10 @@ void Keyboard::scan() {
             continue;
         }
         auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-        devices.push_back({path, fd, evdev, notifier});
-        connect(notifier, &QSocketNotifier::activated, this, [this, fd] { drain(fd); });
+        // A replacement device can be assigned the same file descriptor.
+        const auto id = ++nextDeviceId;
+        devices.push_back({path, id, fd, evdev, notifier});
+        connect(notifier, &QSocketNotifier::activated, this, [this, id] { drain(id); });
     }
     lastError = devices.empty()
         ? (denied ? "Keyboard access denied. Grant read access to keyboard input devices, then sign in again."
@@ -145,37 +155,53 @@ void Keyboard::scan() {
     emit changed();
 }
 
-void Keyboard::drain(int fd) {
-    for (auto &device : devices) {
-        if (device.fd != fd) continue;
-        input_event event{};
-        int result = -EAGAIN;
-        unsigned flags = device.syncing ? LIBEVDEV_READ_FLAG_SYNC : LIBEVDEV_READ_FLAG_NORMAL;
-        int budget = 256;
-        while (budget-- > 0 &&
-               (result = libevdev_next_event(device.evdev, flags, &event)) >= 0) {
-            if (result == LIBEVDEV_READ_STATUS_SYNC) {
-                device.held.reset();
-                device.syncing = true;
-                flags = LIBEVDEV_READ_FLAG_SYNC;
-                continue;
-            }
-            // Never replay lost events; synchronization only updates libevdev's state.
-            if (flags == LIBEVDEV_READ_FLAG_NORMAL) {
-                const int action = transition(event.type, event.code, event.value, device.held);
-                if (action == 1) emit pressed(event.code);
-                else if (action == 0) emit released(event.code);
-            }
+void Keyboard::closeDevice(Device &device) {
+    device.notifier->setEnabled(false);
+    // A stop from a key signal can run inside the notifier's activation.
+    device.notifier->deleteLater();
+    libevdev_free(device.evdev);
+    ::close(device.fd);
+}
+
+Keyboard::Device *Keyboard::activeDevice(quint64 id) {
+    if (!active) return nullptr;
+    for (auto &device : devices)
+        if (device.id == id && device.notifier->isEnabled()) return &device;
+    return nullptr;
+}
+
+void Keyboard::drain(quint64 id) {
+    auto *device = activeDevice(id);
+    if (!device) return;
+    input_event event{};
+    int result = -EAGAIN;
+    unsigned flags = device->syncing ? LIBEVDEV_READ_FLAG_SYNC : LIBEVDEV_READ_FLAG_NORMAL;
+    int budget = 256;
+    while (budget-- > 0 &&
+           (result = libevdev_next_event(device->evdev, flags, &event)) >= 0) {
+        if (result == LIBEVDEV_READ_STATUS_SYNC) {
+            device->held.reset();
+            device->syncing = true;
+            flags = LIBEVDEV_READ_FLAG_SYNC;
+            continue;
         }
-        if (flags == LIBEVDEV_READ_FLAG_SYNC && result == -EAGAIN) {
-            device.syncing = false;
-            QMetaObject::invokeMethod(this, [this, fd] { drain(fd); }, Qt::QueuedConnection);
-        } else if (budget < 0)
-            QMetaObject::invokeMethod(this, [this, fd] { drain(fd); }, Qt::QueuedConnection);
-        if (result == -ENODEV) {
-            device.notifier->setEnabled(false);
-            QMetaObject::invokeMethod(this, [this] { scan(); }, Qt::QueuedConnection);
+        // Never replay lost events; synchronization only updates libevdev's state.
+        if (flags == LIBEVDEV_READ_FLAG_NORMAL) {
+            const int action = transition(event.type, event.code, event.value, device->held);
+            if (action == 1) emit pressed(event.code);
+            else if (action == 0) emit released(event.code);
+            else continue;
+            // Signal handlers can stop capture or change the device list.
+            device = activeDevice(id);
+            if (!device) return;
         }
-        return;
+    }
+    const bool synced = flags == LIBEVDEV_READ_FLAG_SYNC && result == -EAGAIN;
+    if (synced) device->syncing = false;
+    if (synced || budget < 0)
+        QMetaObject::invokeMethod(this, [this, id] { drain(id); }, Qt::QueuedConnection);
+    if (result == -ENODEV) {
+        device->notifier->setEnabled(false);
+        queueScan();
     }
 }
