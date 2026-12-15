@@ -1,6 +1,6 @@
 # Import results
 
-`omonkey import /path/to/pack` prints one JSON object and exits 0 only if that import succeeded. An unrelated audio, keyboard or lock-state warning does not make it fail. The client waits up to three minutes for conversion; a timed-out reply or overall wait returns `ok: false` and exits 1. A client timeout does not cancel work in the daemon.
+`omonkey import /path/to/pack` prints one JSON object and exits 0 only if that import succeeded. An unrelated audio, keyboard or lock-state warning does not make it fail. The client waits up to three seconds for the initial reply. If the daemon stays connected without finishing its reply, the client reports `Timed out waiting for import.`; a closed connection without a complete reply or malformed JSON yields `Invalid daemon response.`. Both exit 1 without resubmitting the path. After acceptance, the client waits up to three minutes for conversion; a timed-out reply or overall wait also exits 1. A client timeout does not cancel work in the daemon.
 
 `omonkey import` without a path returns immediately. `ok: true` means the chooser request was accepted, not that a pack was installed. If the chooser loses its portal owner, the request fails and another import can start. Dismissing the chooser ends the request without an error or installation.
 

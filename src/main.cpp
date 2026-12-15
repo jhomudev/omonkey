@@ -35,6 +35,7 @@ int main(int argc, char **argv) {
             "rename <id> <name> | remove <id> | keyboard <all|device-id> | favorite <id> <on|off> | "
             "release-sounds <on|off>\n"
             "All control commands return JSON. import [path] waits only with a path.\n"
+            "If import <path> times out waiting for a reply, it exits 1 without resubmitting.\n"
             "Use import-status <importId> for an import outcome, status for overall health.\n";
         return 0;
     }
@@ -59,9 +60,11 @@ int main(int argc, char **argv) {
                 if (!response.contains('\n') && !socket.waitForReadyRead(deadline.remainingTime())) break;
             }
             response += socket.readAll();
-            if (command.value(0) == "import-status" && !response.contains('\n')
+            const bool pathImport = command.value(0) == "import" && command.size() == 2;
+            if ((pathImport || command.value(0) == "import-status") && !response.contains('\n')
                 && (deadline.hasExpired() || socket.error() == QLocalSocket::SocketTimeoutError))
                 return {{"ok", false}, {"error", "Timed out waiting for import."}};
+            if (pathImport && !response.contains('\n')) return {};
             return QJsonDocument::fromJson(response).object();
         };
 

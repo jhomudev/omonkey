@@ -1,7 +1,6 @@
 """Public CLI contract against a scripted, isolated daemon socket."""
 import json
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -16,7 +15,8 @@ PATH = '/example/pack'
 
 class ImportStatus(unittest.TestCase):
     def exchange(self, args, replies, result):
-        with tempfile.TemporaryDirectory() as runtime, socket.socket(socket.AF_UNIX) as server:
+        # AF_UNIX addresses have a small fixed limit, even when TMPDIR does not.
+        with tempfile.TemporaryDirectory(dir='/tmp') as runtime, socket.socket(socket.AF_UNIX) as server:
             server.bind(f'{runtime}/omonkey-{os.getuid()}.sock')
             server.listen()
             server.settimeout(4)
@@ -29,12 +29,17 @@ class ImportStatus(unittest.TestCase):
                             self.assertEqual(json.loads(stream.readline()), request)
                             if reply is None:  # stay connected past the reply deadline
                                 proc.wait(timeout=5)
+                            elif isinstance(reply, bytes):
+                                conn.sendall(reply)
                             else:
                                 conn.sendall(json.dumps(reply).encode() + b'\n')
                     out, err = proc.communicate(timeout=5)
                 finally:
                     if proc.poll() is None:
                         proc.kill()
+                server.setblocking(False)
+                with self.assertRaises(BlockingIOError):
+                    server.accept()  # no resubmission queued after the last reply
                 self.assertEqual(err, b'')
                 self.assertEqual(json.loads(out), result)
                 self.assertEqual(proc.returncode, 0 if result['ok'] else 1)
@@ -58,6 +63,16 @@ class ImportStatus(unittest.TestCase):
     def test_conversion_error(self):
         failed = dict(START, importing=False, busy=False, ok=False, error='Invalid pack.')
         self.exchange(['import', PATH], [(['import', PATH], START), (QUERY, failed)], failed)
+
+    def test_initial_reply_timeout(self):
+        self.exchange(['import', PATH], [(['import', PATH], None)],
+                      dict(ok=False, error='Timed out waiting for import.'))
+
+    def test_invalid_initial_reply(self):
+        for reply in (b'', b'not JSON\n', b'{"ok":true}'):
+            with self.subTest(reply=reply):
+                self.exchange(['import', PATH], [(['import', PATH], reply)],
+                              dict(ok=False, error='Invalid daemon response.'))
 
     def test_reply_timeout(self):
         self.exchange(['import', PATH], [(['import', PATH], START), (QUERY, None)],

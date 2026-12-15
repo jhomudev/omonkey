@@ -13,7 +13,7 @@ jobs:
     container: archlinux:base
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git qt6-base libevdev libpulse wayland python ffmpeg nodejs
+        run: pacman -Syu --noconfirm --needed base-devel git qt6-base libevdev libpulse wayland python ffmpeg nodejs dbus
       - uses: actions/checkout@v4
       - name: Run automated checks
         run: ./bin/test
