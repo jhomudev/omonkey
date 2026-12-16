@@ -44,6 +44,8 @@ indistinguishable from the original file. Don't run the scripts concurrently or
 edit the managed paths while they're running. Systemd overrides and external
 Omarchy settings are not recorded assets. Individual file replacements are
 atomic, but the full operation, including service and plugin commands, is not
-transactional. Upgrades stage the incoming files before stopping the service.
+transactional. Installation stages the incoming files and ownership records before
+changing shortcuts or stopping the service. If staging fails, it removes its
+temporary files and newly created directories; retry with the same bundle.
 During replacement the marker recognizes both verified old and staged contents;
 retry an interrupted upgrade with the same bundle to finish it.

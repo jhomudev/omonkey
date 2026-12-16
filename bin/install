@@ -108,8 +108,15 @@ def run(*args, check=True):
     return subprocess.run(args, check=check)
 
 
-def stage_file(stack, path, content, mode):
-    path.parent.mkdir(parents=True, exist_ok=True)
+def prepare_directory(dirs, path):
+    if not path.is_dir():
+        prepare_directory(dirs, path.parent)
+        path.mkdir()
+        dirs.callback(path.rmdir)  # Only directories created by this attempt.
+
+
+def stage_file(stack, dirs, path, content, mode):
+    prepare_directory(dirs, path.parent)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".omonkey-", delete=False) as tmp:
         stage = Path(tmp.name)
         stack.callback(stage.unlink, missing_ok=True)
@@ -156,25 +163,28 @@ def install(files):
     contents = {name: Path(name).read_bytes() for name in incoming}
     shell_info = regular(shell)
     bindings_present = os.path.lexists(config / "hypr/bindings.lua")
-    if bindings_present:
-        shortcut("install")
-    if shell_info is not None:
-        backup = shell.with_name(f"shell.json.omonkey-{time.time_ns()}.bak")
-        original = shell.read_bytes()
-        with backup.open("xb") as target:
-            os.fchmod(target.fileno(), stat.S_IMODE(shell_info.st_mode))
-            target.write(original)
-    with ExitStack() as stack:
-        staged = {assets[n][0]: stage_file(stack, assets[n][0], data, assets[n][1]) for n, data in contents.items()}
+    with ExitStack() as dirs, ExitStack() as stack:
+        staged = {assets[n][0]: stage_file(stack, dirs, assets[n][0], data, assets[n][1]) for n, data in contents.items()}
         record = {"format": format_id, "sha256": {n: digest(data) for n, data in contents.items()}}
         def stage_record(record):
-            return stage_file(stack, marker, (json.dumps(record) + "\n").encode(), 0o600)
+            return stage_file(stack, dirs, marker, (json.dumps(record) + "\n").encode(), 0o600)
         final = stage_record(record)
         if files is not None:
             # Collapse any previous interrupted upgrade to the verified on-disk generation.
             previous = {n: digest(assets[n][0].read_bytes()) if assets[n][0] in owned else min(values)
                         for n, values in files.items()}
-            stage_record(dict(record, sha256=previous, pending=record["sha256"])).replace(marker)
+            pending = stage_record(dict(record, sha256=previous, pending=record["sha256"]))
+        if bindings_present:
+            shortcut("install")
+        if shell_info is not None:
+            backup = shell.with_name(f"shell.json.omonkey-{time.time_ns()}.bak")
+            original = shell.read_bytes()
+            with backup.open("xb") as target:
+                os.fchmod(target.fileno(), stat.S_IMODE(shell_info.st_mode))
+                target.write(original)
+        dirs.pop_all()  # From here onward directories can contain published assets.
+        if files is not None:
+            pending.replace(marker)
         if unit in owned:
             subprocess.run(["systemctl", "--user", "stop", "omonkey.service"], stderr=subprocess.DEVNULL)
         for path, stage in staged.items():

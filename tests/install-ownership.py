@@ -43,7 +43,13 @@ name=${0##*/}
 case "$name $*" in
  'hyprctl -j locked') echo '{"locked":false}';;
  'hyprctl configerrors') ;;
- 'hyprctl -j binds') echo '[{"modmask":76,"key":"k"},{"modmask":69,"key":"k"},{"modmask":76,"key":"m"},{"modmask":76,"key":"f12"}]';;
+ 'hyprctl -j binds') if [ "${AVAILABLE:-}" = 1 ]; then
+     if grep -qx 'hyprctl reload' "$CALLS" 2>/dev/null; then
+       echo '[{"modmask":76,"key":"k","description":"Toggle Omonkey keyboard sounds"}]'
+     else echo '[]'; fi
+     exit 0
+   fi
+   echo '[{"modmask":76,"key":"k"},{"modmask":69,"key":"k"},{"modmask":76,"key":"m"},{"modmask":76,"key":"f12"}]';;
  'systemctl --user stop omonkey.service') echo "$name $*" >> "$CALLS"; echo 'stop failed' >&2; exit 1;;
  'omarchy plugin validate .') ;;
  *) echo "$name $*" >> "$CALLS";;
@@ -173,6 +179,41 @@ esac
         locale.unlink()
         self.expect(self.invoke("uninstall"), 0, REMOVED, "")
         self.assertEqual(self.calls().count("plugin disable local.omonkey"), 1)
+
+    def check_fresh_stage_failure(self, target):
+        self.put(self.bindings, "-- keep my bindings\n")
+        self.put(self.config / "omarchy/shell.json", "{}\n")
+        before = self.snapshot()
+        hooks = self.source / "hooks"
+        self.put(hooks / "sitecustomize.py", '''import os, tempfile
+original = tempfile.NamedTemporaryFile
+def inject(*args, **kw):
+    if str(kw.get("dir")) == os.getenv("FAIL_DIR"):
+        raise OSError("stage failed")
+    return original(*args, **kw)
+tempfile.NamedTemporaryFile = inject
+''')
+        self.env.update(PYTHONPATH=str(hooks), FAIL_DIR=str(target), AVAILABLE="1")
+        failed = self.invoke("install", "--prebuilt")
+        self.assertEqual((failed.returncode, failed.stderr), (1, "stage failed\n"))
+        self.assertEqual(self.bindings.read_bytes(), b"-- keep my bindings\n")
+        self.assertEqual((failed.stdout, self.calls()), ("", ""))
+        self.assertEqual(self.snapshot(), before)
+        del self.env["FAIL_DIR"]
+        self.expect(self.invoke("install", "--prebuilt"), 0,
+                    "Omonkey shortcut: SUPER + CTRL + ALT + K\n" + INSTALLED, "")
+        self.assertTrue(self.marker.is_file())
+        self.assertEqual(self.bindings.read_text().count("-- >>> Omonkey shortcut"), 1)
+        self.assertEqual(self.calls().splitlines(), ["hyprctl reload", "systemctl --user daemon-reload",
+                         "systemctl --user enable --now omonkey.service", "omarchy-shell shell rescanPlugins",
+                         "omarchy plugin enable local.omonkey", "omarchy restart shell"])
+
+    def test_fresh_binary_stage_failure(self):
+        self.check_fresh_stage_failure(self.binary.parent)
+
+    def test_fresh_plugin_stage_failure(self):
+        self.plugin.mkdir(parents=True)  # A pre-existing empty plugin directory belongs to the user.
+        self.check_fresh_stage_failure(self.plugin)
 
     def test_failed_stage_and_partial_replace_are_retryable(self):
         self.install("--prebuilt")
