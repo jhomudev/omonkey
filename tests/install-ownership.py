@@ -128,6 +128,19 @@ esac
                     "An unmanaged omonkey binary already exists; move it before installing.\n")
         self.assertEqual((self.snapshot(), self.calls()), (before, ""))
 
+    def test_unmanaged_conflict_order(self):
+        panel = self.plugin / "Panel.qml"
+        for path in (self.binary, panel, self.unit):
+            self.put(path, "unmanaged")
+        for path, prefix in ((self.binary, "An unmanaged omonkey binary"),
+                             (panel, "An unmanaged local.omonkey plugin"),
+                             (self.unit, "An unmanaged or modified omonkey.service")):
+            before = self.snapshot()
+            self.expect(self.invoke("install", "--prebuilt"), 1, "",
+                        prefix + " already exists; move it before installing.\n")
+            self.assertEqual((self.snapshot(), self.calls()), (before, ""))
+            path.unlink()
+
     def test_modified_assets_block_upgrade_and_are_preserved_on_uninstall(self):
         self.install("--prebuilt")
         self.put(self.binary, "replacement binary")
@@ -322,6 +335,34 @@ if os.getenv("FAULT") == "collision": time.time_ns = lambda: 123
                 self.expect(self.invoke("uninstall"), 1, "",
                             "Cannot confirm omonkey.service is inactive; uninstall can be retried.\n")
                 self.assertEqual((self.snapshot(), self.calls()), (before, calls + query))
+
+    def test_upgrade_checks_missing_unit_before_changes(self):
+        self.install("--prebuilt")
+        self.unit.unlink()
+        self.put(self.config / "omarchy/shell.json", "{}")
+        before = self.snapshot()
+        for state, status in (("active", "0"), ("inactive", "1"), ("deactivating", "3")):
+            self.env.update(UNIT_STATE=state, QUERY_STATUS=status)
+            calls = self.calls()
+            self.expect(self.invoke("install", "--prebuilt"), 1, "",
+                        "Cannot confirm omonkey.service is inactive; upgrade can be retried.\n")
+            self.assertEqual((self.snapshot(), self.calls()),
+                             (before, calls + "systemctl --user is-active omonkey.service\n"))
+        self.env.update(UNIT_STATE="inactive", QUERY_STATUS="3")
+        self.install("--prebuilt")
+        self.assertTrue(self.unit.is_file())
+
+    def test_missing_panel_still_disables_verified_plugin(self):
+        self.install("--prebuilt")
+        (self.plugin / "Panel.qml").unlink()
+        self.env["FAIL_COMMAND"] = "omarchy plugin disable local.omonkey"
+        before, calls = self.snapshot(), self.calls()
+        self.expect(self.invoke("uninstall"), 37, "", "lifecycle failed\n")
+        self.assertEqual((self.snapshot(), self.calls()), (before, calls))
+        del self.env["FAIL_COMMAND"]
+        self.expect(self.invoke("uninstall"), 0, REMOVED, "")
+        self.assertEqual(self.calls().count("omarchy plugin disable local.omonkey\n"), 1)
+        self.assertFalse(self.marker.exists())
 
     def test_uninstall_retries_failed_reload_after_unit_removal(self):
         self.install("--prebuilt")

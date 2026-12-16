@@ -144,21 +144,31 @@ def shortcut(action):
         print(f"Warning: {message}", file=sys.stderr)
 
 
+def require_inactive(action):
+    # A missing unit file does not imply the daemon has stopped.
+    state = subprocess.run(["systemctl", "--user", "is-active", "omonkey.service"],
+                           stdout=subprocess.PIPE, text=True)
+    if (state.returncode, state.stdout.strip()) not in {(3, "inactive"), (4, "inactive"), (3, "failed")}:
+        raise ValueError(f"Cannot confirm omonkey.service is inactive; {action} can be retried.")
+
+
 def install(files):
     if files is None:
         check_parents(binary)
-        check_parents(unit)
-        if info(unit) is not None:
-            raise ValueError("An unmanaged or modified omonkey.service already exists; move it before installing.")
         if info(binary) is not None:
             raise ValueError("An unmanaged omonkey binary already exists; move it before installing.")
         if plugin.is_dir() and any(plugin.iterdir()):
             raise ValueError("An unmanaged local.omonkey plugin already exists; move it before installing.")
+        check_parents(unit)
+        if info(unit) is not None:
+            raise ValueError("An unmanaged or modified omonkey.service already exists; move it before installing.")
         owned = set()
     else:
         owned, conflicts = classify(files)
         if conflicts:
             return 1
+        if unit not in owned:
+            require_inactive("upgrade")
 
     contents = {name: Path(name).read_bytes() for name in incoming}
     shell_info = regular(shell)
@@ -216,16 +226,12 @@ def uninstall(files):
         raise ValueError("No managed Omonkey installation found.")
     owned, conflicts = classify(files)
     if unit not in owned and unit not in conflicts:
-        # The file is absent, but systemd may still have the daemon running.
-        state = subprocess.run(["systemctl", "--user", "is-active", "omonkey.service"],
-                               stdout=subprocess.PIPE, text=True)
-        if (state.returncode, state.stdout.strip()) not in {(3, "inactive"), (4, "inactive"), (3, "failed")}:
-            raise ValueError("Cannot confirm omonkey.service is inactive; uninstall can be retried.")
+        require_inactive("uninstall")
     shortcut("uninstall")
     identity = {plugin / "manifest.json", plugin / "Panel.qml"}
     if any(plugin in path.parents for path in conflicts):
         owned -= identity  # Keep the disable operation possible on retry.
-    elif identity <= owned:
+    elif plugin / "manifest.json" in owned:
         regular(shell)
         run("omarchy", "plugin", "disable", "local.omonkey")
     if unit in owned:
