@@ -215,6 +215,12 @@ def uninstall(files):
     if files is None:
         raise ValueError("No managed Omonkey installation found.")
     owned, conflicts = classify(files)
+    if unit not in owned and unit not in conflicts:
+        # The file is absent, but systemd may still have the daemon running.
+        state = subprocess.run(["systemctl", "--user", "is-active", "omonkey.service"],
+                               stdout=subprocess.PIPE, text=True)
+        if (state.returncode, state.stdout.strip()) not in {(3, "inactive"), (4, "inactive"), (3, "failed")}:
+            raise ValueError("Cannot confirm omonkey.service is inactive; uninstall can be retried.")
     shortcut("uninstall")
     identity = {plugin / "manifest.json", plugin / "Panel.qml"}
     if any(plugin in path.parents for path in conflicts):
@@ -227,7 +233,7 @@ def uninstall(files):
     for path, _ in assets.values():
         if path in owned:
             path.unlink()
-    if unit in owned:
+    if unit not in conflicts:  # Retry even if a previous attempt already removed the unit.
         run("systemctl", "--user", "daemon-reload")
     if conflicts:
         return 1  # Keep the marker so uninstall can be retried after resolving conflicts.

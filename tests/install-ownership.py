@@ -51,6 +51,8 @@ case "$name $*" in
      exit 0
    fi
    echo '[{"modmask":76,"key":"k"},{"modmask":69,"key":"k"},{"modmask":76,"key":"m"},{"modmask":76,"key":"f12"}]';;
+ 'systemctl --user is-active omonkey.service') echo "$name $*" >> "$CALLS"
+   echo "${UNIT_STATE:-inactive}"; exit "${QUERY_STATUS:-4}";;
  'systemctl --user stop omonkey.service') echo "$name $*" >> "$CALLS"; echo 'stop failed' >&2; exit 1;;
  'omarchy plugin validate .') ;;
  *) echo "$name $*" >> "$CALLS";;
@@ -307,6 +309,32 @@ if os.getenv("FAULT") == "collision": time.time_ns = lambda: 123
 
     def test_fresh_partial_uninstall(self):
         self.check_fresh_partial(False)
+
+    def test_missing_unit_rejects_active_daemon_or_query_error(self):
+        self.install("--prebuilt")
+        self.unit.unlink()
+        before = self.snapshot()
+        query = "systemctl --user is-active omonkey.service\n"
+        for state, status in (("active", "0"), ("inactive", "1"), ("deactivating", "3")):
+            with self.subTest(state=state):
+                calls = self.calls()
+                self.env.update(UNIT_STATE=state, QUERY_STATUS=status)
+                self.expect(self.invoke("uninstall"), 1, "",
+                            "Cannot confirm omonkey.service is inactive; uninstall can be retried.\n")
+                self.assertEqual((self.snapshot(), self.calls()), (before, calls + query))
+
+    def test_uninstall_retries_failed_reload_after_unit_removal(self):
+        self.install("--prebuilt")
+        self.env["FAIL_COMMAND"] = "systemctl --user daemon-reload"
+        self.expect(self.invoke("uninstall"), 37, "", "lifecycle failed\n")
+        self.assertFalse(self.unit.exists())
+        self.assertTrue(self.marker.is_file())
+        calls = self.calls()
+        del self.env["FAIL_COMMAND"]
+        self.expect(self.invoke("uninstall"), 0, REMOVED, "")
+        self.assertEqual(self.calls(), calls + "systemctl --user is-active omonkey.service\n"
+                         "systemctl --user daemon-reload\n")
+        self.assertFalse(self.marker.exists())
 
     def test_lifecycle_failure(self):
         self.env["FAIL_COMMAND"] = "systemctl --user daemon-reload"
