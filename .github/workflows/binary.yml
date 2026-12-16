@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    container: archlinux:base
+    container: mirror.gcr.io/library/archlinux:base
     steps:
       - name: Install build dependencies
         run: pacman -Syu --noconfirm --needed base-devel git qt6-base libevdev libpulse wayland python ffmpeg nodejs dbus
