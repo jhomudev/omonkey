@@ -326,6 +326,32 @@ private slots:
         QCOMPARE(pressed.first().first().toUInt(), unsigned(KEY_A));
         QCOMPARE(released.count(), 0);
     }
+    void asyncAudioWithoutKeyboard() {
+        QTemporaryDir settings, input;
+        QVERIFY(settings.isValid() && input.isValid());
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Unlocked);
+        auto fake = std::make_unique<SimulatedOutput>();
+        auto *output = fake.get();
+        Engine engine(settings.path(), nullptr, &session, std::move(fake));
+        auto *keyboard = engine.findChild<Keyboard *>();
+        QVERIFY(keyboard);
+        keyboard->inputRoot = input.path();
+        QVERIFY(engine.command({"off"})["ok"].toBool());
+        const auto result = engine.command({"on"});
+        QVERIFY(!result["ok"].toBool());
+        QCOMPARE(result["error"].toString(), QString("No readable keyboard found. Connect a keyboard and try again."));
+        QVERIFY(!result["enabled"].toBool());
+        QVERIFY(!keyboard->active);
+        QCOMPARE(output->attempts, 1);
+        output->change(true);
+        QCoreApplication::sendPostedEvents(&engine, QEvent::MetaCall);
+        QVERIFY(!engine.status()["enabled"].toBool());
+        QVERIFY(!keyboard->active);
+        session.setState(SessionLock::Locked);
+        Engine restored(settings.path(), nullptr, &session);
+        QVERIFY(!restored.status()["enabled"].toBool());
+    }
     void keyboardAllWithoutDevicesFailsClosed() {
         QTemporaryDir input;
         QVERIFY(input.isValid());

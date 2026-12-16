@@ -18,6 +18,7 @@ public:
     explicit Keyboard(QObject *parent = nullptr);
     ~Keyboard() override;
     bool start();
+    bool checkReadable();
     void stop();
     int count() const { return int(devices.size()); }
     QString error() const { return lastError; }
@@ -48,12 +49,13 @@ private:
     };
     void scan(quint64 generation);
     void queueScan();
+    bool discover(const QString &wanted, bool probeOnly);
     void attachDevice(const QString &path, int fd, libevdev *evdev);
     std::function<int(libevdev *, unsigned, input_event *)> readEvent;
     static void closeDevice(Device &device);
     Device *activeDevice(quint64 id);
     void drain(quint64 id);
-    const QString inputRoot;
+    QString inputRoot;
     bool active = false;
     quint64 generation = 0;
     quint64 nextDeviceId = 0;

@@ -105,6 +105,12 @@ bool Engine::loadSound() {
 bool Engine::setEnabled(bool value) {
     enabled = value;
     if (!syncActivity()) { enabled = false; return false; }
+    // A connecting stream cannot capture yet, but "on" must report input errors now.
+    if (canCapture() && !active && audio->active() && !keyboard.checkReadable()) {
+        lastError = keyboard.error();
+        setEnabled(false);
+        return false;
+    }
     return true;
 }
 

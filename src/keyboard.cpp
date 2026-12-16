@@ -123,7 +123,6 @@ void Keyboard::scan(quint64 current) {
     if (!active || current != generation) return;
     for (const auto &folder : {inputRoot, inputRoot + "/by-id", inputRoot + "/by-path"})
         if (!watcher.directories().contains(folder) && QDir(folder).exists()) watcher.addPath(folder);
-    const auto names = QDir(inputRoot).entryList({"event*"}, QDir::System);
     const auto wanted = devicePath(selected, inputRoot);
     for (auto it = devices.begin(); it != devices.end();) {
         if (QFileInfo::exists(it->path) && it->notifier->isEnabled()
@@ -131,6 +130,16 @@ void Keyboard::scan(quint64 current) {
         closeDevice(*it);
         it = devices.erase(it);
     }
+    discover(wanted, false);
+    emit changed();
+}
+
+bool Keyboard::checkReadable() {
+    return selected != "all" || !devices.empty() || discover({}, true);
+}
+
+bool Keyboard::discover(const QString &wanted, bool probeOnly) {
+    const auto names = QDir(inputRoot).entryList({"event*"}, QDir::System);
     bool denied = false;
     for (const auto &name : names) {
         const auto path = inputRoot + "/" + name;
@@ -149,6 +158,12 @@ void Keyboard::scan(quint64 current) {
             ::close(fd);
             continue;
         }
+        if (probeOnly) {
+            libevdev_free(evdev);
+            ::close(fd);
+            lastError.clear();
+            return true;
+        }
         attachDevice(path, fd, evdev);
     }
     lastError = devices.empty()
@@ -156,7 +171,7 @@ void Keyboard::scan(quint64 current) {
                   : selected == "all" ? "No readable keyboard found. Connect a keyboard and try again."
                       : "Waiting for the selected keyboard. No other keyboard is captured.")
         : QString();
-    emit changed();
+    return !devices.empty();
 }
 
 void Keyboard::attachDevice(const QString &path, int fd, libevdev *evdev) {
