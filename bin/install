@@ -163,7 +163,7 @@ def install(files):
     contents = {name: Path(name).read_bytes() for name in incoming}
     shell_info = regular(shell)
     bindings_present = os.path.lexists(config / "hypr/bindings.lua")
-    with ExitStack() as dirs, ExitStack() as stack:
+    with ExitStack() as dirs, ExitStack() as stack, ExitStack() as rollback:
         staged = {assets[n][0]: stage_file(stack, dirs, assets[n][0], data, assets[n][1]) for n, data in contents.items()}
         record = {"format": format_id, "sha256": {n: digest(data) for n, data in contents.items()}}
         def stage_record(record):
@@ -174,24 +174,32 @@ def install(files):
             previous = {n: digest(assets[n][0].read_bytes()) if assets[n][0] in owned else min(values)
                         for n, values in files.items()}
             pending = stage_record(dict(record, sha256=previous, pending=record["sha256"]))
-        if bindings_present:
-            shortcut("install")
+            old_marker = stage_file(stack, dirs, marker, marker.read_bytes(), stat.S_IMODE(marker.stat().st_mode))
         if shell_info is not None:
             backup = shell.with_name(f"shell.json.omonkey-{time.time_ns()}.bak")
             original = shell.read_bytes()
-            with backup.open("xb") as target:
-                os.fchmod(target.fileno(), stat.S_IMODE(shell_info.st_mode))
+            fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, shell_info.st_mode & 0o600)
+            rollback.callback(backup.unlink)
+            with os.fdopen(fd, "wb") as target:
                 target.write(original)
-        dirs.pop_all()  # From here onward directories can contain published assets.
-        if files is not None:
+        if files is None:
+            final.replace(marker)  # Missing assets are recoverable with this record.
+            rollback.callback(marker.unlink)
+        else:
             pending.replace(marker)
+            rollback.callback(old_marker.replace, marker)
+        if bindings_present:
+            shortcut("install")
+        rollback.pop_all()
+        dirs.pop_all()  # From here onward directories can contain published assets.
         if unit in owned:
             subprocess.run(["systemctl", "--user", "stop", "omonkey.service"], stderr=subprocess.DEVNULL)
         for path, stage in staged.items():
             stage.replace(path)
         for path in owned - staged.keys():
             path.unlink()
-        final.replace(marker)
+        if files is not None:
+            final.replace(marker)
     run("systemctl", "--user", "daemon-reload")
     run("systemctl", "--user", "enable", "--now", "omonkey.service")
     run("omarchy-shell", "shell", "rescanPlugins")
@@ -236,7 +244,9 @@ try:
     names = (files or {}).keys() | (incoming.keys() if sys.argv[1] == "install" else set())
     assets.update({name: (plugin / name, 0o644) for name in sorted(names - fixed)})
     sys.exit(install(files) if sys.argv[1] == "install" else uninstall(files))
-except (ValueError, OSError, subprocess.CalledProcessError) as error:
+except subprocess.CalledProcessError as error:
+    sys.exit(error.returncode)  # The command's stderr was inherited.
+except (ValueError, OSError) as error:
     sys.exit(str(error))
 PY
 }

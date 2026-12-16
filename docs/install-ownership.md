@@ -47,5 +47,7 @@ atomic, but the full operation, including service and plugin commands, is not
 transactional. Installation stages the incoming files and ownership records before
 changing shortcuts or stopping the service. If staging fails, it removes its
 temporary files and newly created directories; retry with the same bundle.
-During replacement the marker recognizes both verified old and staged contents;
-retry an interrupted upgrade with the same bundle to finish it.
+The shell configuration backup is finished before shortcut changes. A fresh
+install records its staged hashes before publishing assets; an interrupted
+upgrade's record recognizes both verified old and staged contents. Retry with
+the same bundle to finish, or uninstall to remove matching assets.

@@ -40,6 +40,7 @@ class InstallOwnership(unittest.TestCase):
         for name in ("systemctl", "omarchy", "omarchy-shell", "hyprctl"):
             self.put(commands / name, '''#!/bin/sh
 name=${0##*/}
+if [ "$name $*" = "${FAIL_COMMAND:-}" ]; then echo "lifecycle failed" >&2; exit 37; fi
 case "$name $*" in
  'hyprctl -j locked') echo '{"locked":false}';;
  'hyprctl configerrors') ;;
@@ -244,6 +245,76 @@ tempfile.NamedTemporaryFile, pathlib.Path.replace = stage, publish
         self.install("--prebuilt")
         self.assertEqual((self.plugin / "Panel.qml").read_text(), "updated")
 
+    def fault_setup(self, fault):
+        self.put(self.bindings, "-- original\n")
+        self.put(self.config / "omarchy/shell.json", "private").chmod(0o600)
+        hooks = self.source / "hooks"
+        self.put(hooks / "sitecustomize.py", '''import os, pathlib, time
+read, replace = pathlib.Path.read_bytes, pathlib.Path.replace
+def read_bytes(self):
+    if self.name == "shell.json" and os.getenv("FAULT") == "read": raise OSError("read failed")
+    return read(self)
+def publish(self, dst):
+    if dst.name == os.getenv("FAULT"): raise OSError("publish failed")
+    return replace(self, dst)
+pathlib.Path.read_bytes, pathlib.Path.replace = read_bytes, publish
+if os.getenv("FAULT") == "collision": time.time_ns = lambda: 123
+''')
+        self.env.update(PYTHONPATH=str(hooks), FAULT=fault, AVAILABLE="1")
+
+    def check_prepare_failure(self, fault, diagnostic):
+        self.fault_setup(fault)
+        collision = self.put(self.config / "omarchy/shell.json.omonkey-123.bak", "not ours")
+        before = self.snapshot()
+        self.expect(self.invoke("install", "--prebuilt"), 1, "", diagnostic or
+                    f"[Errno 17] File exists: '{collision}'\n")
+        self.assertEqual((self.snapshot(), self.calls()), (before, ""))
+        del self.env["FAULT"]
+        self.expect(self.invoke("install", "--prebuilt"), 0, "Omonkey shortcut: SUPER + CTRL + ALT + K\n" + INSTALLED, "")
+        self.assertEqual(collision.read_text(), "not ours")
+        backup, = (p for p in collision.parent.glob("shell.json.*.bak") if p != collision)
+        self.assertEqual((backup.read_bytes(), backup.stat().st_mode & 0o777), (b"private", 0o600))
+
+    def test_backup_read_failure(self):
+        self.check_prepare_failure("read", "read failed\n")
+
+    def test_backup_write_collision(self):
+        self.check_prepare_failure("collision", None)
+
+    def test_marker_publish_failure(self):
+        self.check_prepare_failure(".omonkey-install", "publish failed\n")
+
+    def check_fresh_partial(self, retry):
+        self.fault_setup("Panel.qml")
+        status = "Omonkey shortcut: SUPER + CTRL + ALT + K\n"
+        self.expect(self.invoke("install", "--prebuilt"), 1, status, "publish failed\n")
+        self.assertTrue(self.marker.is_file() and self.binary.is_file())
+        self.assertFalse((self.plugin / "Panel.qml").exists())
+        self.assertEqual(self.calls(), "hyprctl reload\n")
+        other = self.put(self.plugin / "my-file", "keep")
+        del self.env["FAULT"]
+        if retry:
+            self.expect(self.invoke("install", "--prebuilt"), 0, status + INSTALLED, "")
+            self.assertEqual((self.plugin / "Panel.qml").read_bytes(), (self.source / "Panel.qml").read_bytes())
+        self.expect(self.invoke("uninstall"), 0, "Omonkey shortcut removed.\n" + REMOVED, "")
+        self.assertFalse(any(p.exists() for p in (self.marker, self.binary, self.unit)))
+        self.assertNotIn("Omonkey", self.bindings.read_text())
+        self.assertEqual(list(self.plugin.iterdir()), [other])
+        self.assertEqual(other.read_text(), "keep")
+
+    def test_fresh_partial_retry(self):
+        self.check_fresh_partial(True)
+
+    def test_fresh_partial_uninstall(self):
+        self.check_fresh_partial(False)
+
+    def test_lifecycle_failure(self):
+        self.env["FAIL_COMMAND"] = "systemctl --user daemon-reload"
+        self.expect(self.invoke("install", "--prebuilt"), 37, "", "lifecycle failed\n")
+        self.assertEqual(self.calls(), "")
+        del self.env["FAIL_COMMAND"]
+        self.install("--prebuilt")
+
     def test_edited_shortcut_rejects_uninstall(self):
         self.install("--prebuilt")
         self.put(self.bindings, "-- >>> Omonkey shortcut\nmodified\n-- <<< Omonkey shortcut\n")
@@ -253,6 +324,7 @@ tempfile.NamedTemporaryFile, pathlib.Path.replace = stage, publish
 
     def test_shortcut_conflicts_reject_before_install(self):
         self.put(self.bindings, "-- user bindings\n")
+        self.put(self.config / "omarchy/shell.json", "{}")
         before = self.snapshot()
         self.expect(self.invoke("install", "--prebuilt"), 1, "",
                     "No unused Omonkey shortcut found. Existing shortcuts were not replaced.\n")
