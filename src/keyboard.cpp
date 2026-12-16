@@ -44,7 +44,15 @@ QJsonArray Keyboard::available(const QString &inputRoot, const QString &sysRoot)
             const auto path = devicePath(id, inputRoot);
             if (path.isEmpty() || seen.contains(path)) continue;
             seen.insert(path);
-            QFile label(sysRoot + "/" + QFileInfo(path).fileName() + "/device/name");
+            const auto device = sysRoot + "/" + QFileInfo(path).fileName() + "/device/";
+            QFile keys(device + "capabilities/key");
+            if (!keys.open(QIODevice::ReadOnly)) continue;
+            // Sysfs prints the least significant bitmap word last on both 32- and 64-bit kernels.
+            const auto bitmap = keys.readAll().trimmed();
+            const auto low = bitmap.mid(bitmap.lastIndexOf(' ') + 1).toULongLong(nullptr, 16);
+            constexpr auto required = (1ULL << KEY_A) | (1ULL << KEY_ENTER);
+            if ((low & required) != required) continue;
+            QFile label(device + "name");
             QString name;
             if (label.open(QIODevice::ReadOnly)) {
                 const auto text = QString::fromUtf8(label.read(256)).trimmed();

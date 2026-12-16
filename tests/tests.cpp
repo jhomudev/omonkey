@@ -253,7 +253,11 @@ private slots:
         const auto sys = temporary.filePath("sys");
         QVERIFY(QDir().mkpath(input + "/by-id"));
         QVERIFY(QDir().mkpath(input + "/by-path"));
-        QVERIFY(QDir().mkpath(sys + "/event7/device"));
+        QVERIFY(QDir().mkpath(sys + "/event7/device/capabilities"));
+        QFile keys(sys + "/event7/device/capabilities/key");
+        QVERIFY(keys.open(QIODevice::WriteOnly));
+        keys.write("70000 0 0 0 0\n"); // Mouse buttons, despite the keyboard alias.
+        keys.close();
         QFile event(input + "/event7");
         QVERIFY(event.open(QIODevice::WriteOnly));
         event.close();
@@ -265,6 +269,10 @@ private slots:
         QVERIFY(QFile::link(event.fileName(), input + "/" + id));
         QVERIFY(QFile::link(event.fileName(), input + "/by-path/example-event-kbd"));
         QCOMPARE(Keyboard::devicePath(id, input), event.fileName());
+        QVERIFY(Keyboard::available(input, sys).isEmpty());
+        QVERIFY(keys.open(QIODevice::WriteOnly));
+        keys.write("1 50000000\n"); // KEY_A and KEY_ENTER in the low word.
+        keys.close();
         const auto devices = Keyboard::available(input, sys);
         QCOMPARE(devices.size(), 1);
         QCOMPARE(devices.first().toObject()["id"].toString(), id);
