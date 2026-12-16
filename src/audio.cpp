@@ -243,6 +243,6 @@ void Audio::play(unsigned key, bool released, bool preview) {
 QString Audio::error() const {
     if (!loadError.isEmpty()) return loadError;
     const auto code = failure.load();
-    return code ? QString("Audio output failed: %1. Check PipeWire/PulseAudio.")
+    return code ? QString("Audio output failed: %1. Check PipeWire/PulseAudio and toggle Omonkey off/on.")
                       .arg(QString::fromUtf8(pa_strerror(code))) : QString();
 }
