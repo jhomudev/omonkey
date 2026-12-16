@@ -61,6 +61,7 @@ ShellRoot {
   property var popup
   property int step: 0
   property int accessiblePresses: 0
+  property var disabledProbe: null
   property var hierarchyProbe: null
   property var favoriteProbe: null
   KeyEvents { id: keys }
@@ -201,6 +202,8 @@ ShellRoot {
           root.widget.run(["select", "eg-oreo"])
           if (!root.widget.controlsBusy || root.widget.pendingCommand === null)
             throw new Error("Click during status poll was not queued")
+          if (root.favoriteProbe.enabled || root.favoriteProbe.opacity !== 1)
+            throw new Error("Queued command must block without flashing favorites")
         }
         if (root.step === 5) {
           var library = root.findNamed(root.popup.loadedContent, "omonkey-library")
@@ -244,8 +247,9 @@ ShellRoot {
           probe.enabled = false
           probe.Accessible.pressAction()
           if (root.accessiblePresses !== 1) throw new Error("Accessible press ignores enabled state")
-          if (probe.opacity >= 1) throw new Error("Disabled styling missing")
-          probe.enabled = true
+          if (probe.opacity !== 1) throw new Error("Brief disable flashed the button")
+          root.disabledProbe = probe
+          probe = buttonComponent.createObject(host, { text: "Hover", visible: false })
           probe.importance = "primary"
           probe.hasCursor = true
           root.hierarchyProbe = probe
@@ -304,6 +308,10 @@ ShellRoot {
           root.favoriteProbe.hasCursor = false
         }
         if (root.step === 6) {
+          if (root.disabledProbe.opacity !== 0.5) throw new Error("Disabled styling missing")
+          root.disabledProbe.enabled = true
+          if (root.disabledProbe.opacity !== 1) throw new Error("Button stayed dim after enabling")
+          root.disabledProbe.destroy()
           if (root.hierarchyProbe.color.toString() !== root.hierarchyProbe.primaryFill.toString())
             throw new Error("Rendered primary hover lost its filled color")
           root.hierarchyProbe.importance = "secondary"

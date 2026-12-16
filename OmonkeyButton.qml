@@ -18,6 +18,14 @@ Ui.Button {
   bordered: importance === "secondary"
   verticalPadding: importance === "primary" ? Style.space(10) : Style.spacing.controlPaddingY
   opacity: enabled ? 1 : 0.5
+  // Block input immediately, but don't flash every button for short commands.
+  Behavior on opacity {
+    enabled: targetValue < 1
+    SequentialAnimation {
+      PauseAnimation { duration: 150 }
+      PropertyAction {}
+    }
+  }
   // Filled actions must not inherit the native transparent hover fill.
   states: State {
     name: "filled"
