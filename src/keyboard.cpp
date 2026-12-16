@@ -13,7 +13,7 @@
 
 Keyboard::Keyboard(QObject *parent) : Keyboard(parent, QStringLiteral("/dev/input")) {}
 
-Keyboard::Keyboard(QObject *parent, const QString &inputRoot) : QObject(parent), inputRoot(inputRoot) {}
+Keyboard::Keyboard(QObject *parent, const QString &inputRoot) : QObject(parent), readEvent(libevdev_next_event), inputRoot(inputRoot) {}
 
 Keyboard::~Keyboard() { stop(); }
 
@@ -141,11 +141,7 @@ void Keyboard::scan(quint64 current) {
             ::close(fd);
             continue;
         }
-        auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-        // A replacement device can be assigned the same file descriptor.
-        const auto id = ++nextDeviceId;
-        devices.push_back({path, id, fd, evdev, notifier});
-        connect(notifier, &QSocketNotifier::activated, this, [this, id] { drain(id); });
+        attachDevice(path, fd, evdev);
     }
     lastError = devices.empty()
         ? (denied ? "Keyboard access denied. Grant read access to keyboard input devices, then sign in again."
@@ -153,6 +149,14 @@ void Keyboard::scan(quint64 current) {
                       : "Waiting for the selected keyboard. No other keyboard is captured.")
         : QString();
     emit changed();
+}
+
+void Keyboard::attachDevice(const QString &path, int fd, libevdev *evdev) {
+    auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+    // A replacement device can be assigned the same file descriptor.
+    const auto id = ++nextDeviceId;
+    devices.push_back({path, id, fd, evdev, notifier});
+    connect(notifier, &QSocketNotifier::activated, this, [this, id] { drain(id); });
 }
 
 void Keyboard::closeDevice(Device &device) {
@@ -178,7 +182,7 @@ void Keyboard::drain(quint64 id) {
     unsigned flags = device->syncing ? LIBEVDEV_READ_FLAG_SYNC : LIBEVDEV_READ_FLAG_NORMAL;
     int budget = 256;
     while (budget-- > 0 &&
-           (result = libevdev_next_event(device->evdev, flags, &event)) >= 0) {
+           (result = readEvent(device->evdev, flags, &event)) >= 0) {
         if (result == LIBEVDEV_READ_STATUS_SYNC) {
             device->held.reset();
             device->syncing = true;
