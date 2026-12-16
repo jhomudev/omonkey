@@ -17,7 +17,7 @@ class Keyboard final : public QObject {
 public:
     explicit Keyboard(QObject *parent = nullptr);
     ~Keyboard() override;
-    bool start();
+    bool start(bool resumeAllWatcher = false);
     bool checkReadable();
     void stop();
     int count() const { return int(devices.size()); }

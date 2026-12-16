@@ -86,7 +86,7 @@ int Keyboard::transition(unsigned type, unsigned code, int value, std::bitset<25
     return 0;
 }
 
-bool Keyboard::start() {
+bool Keyboard::start(bool resumeAllWatcher) {
     const auto current = generation;
     if (!active) {
         active = true;
@@ -97,7 +97,7 @@ bool Keyboard::start() {
     scan(current);
     // A changed() listener can stop or replace this capture during the scan.
     if (!active || current != generation) return false;
-    if (devices.empty() && selected == "all") {
+    if (devices.empty() && selected == "all" && !resumeAllWatcher) {
         stop();
         return false;
     }

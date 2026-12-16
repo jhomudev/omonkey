@@ -87,6 +87,8 @@ void Engine::retryOutput(const QString &error) {
 }
 
 bool Engine::loadSound() {
+    // A pack reload suspends capture, not an established hotplug subscription.
+    if (active && keyboard.selection() == "all") resumeAllWatcher = true;
     active = false;
     keyboard.stop();
     if (!audio->start(packs.path(selected), packs.mapping(selected))) {
@@ -104,9 +106,10 @@ bool Engine::loadSound() {
 
 bool Engine::setEnabled(bool value) {
     enabled = value;
+    if (!enabled) resumeAllWatcher = false;
     if (!syncActivity()) { enabled = false; return false; }
     // A connecting stream cannot capture yet, but "on" must report input errors now.
-    if (canCapture() && !active && audio->active() && !keyboard.checkReadable()) {
+    if (canCapture() && !active && !resumeAllWatcher && audio->active() && !keyboard.checkReadable()) {
         lastError = keyboard.error();
         setEnabled(false);
         return false;
@@ -137,11 +140,12 @@ bool Engine::syncActivity() {
     connectionTimeout.stop();
     recoveryError.clear();
     retryDelay = InitialRetryDelay;
-    if (!keyboard.start()) {
+    if (!keyboard.start(resumeAllWatcher)) {
         lastError = keyboard.error();
         audio->stop();
         return false;
     }
+    resumeAllWatcher = false;
     active = true;
     return true;
 }
@@ -258,6 +262,7 @@ QJsonObject Engine::command(const QStringList &args) {
     } else if (action == "keyboard" && args.size() == 2) {
         if (!Keyboard::validSelection(args[1])) lastError = "Invalid keyboard ID. Use an ID from status or all.";
         else {
+            resumeAllWatcher = false;
             keyboard.select(args[1]);
             active = false;
             if (!syncActivity()) enabled = false;

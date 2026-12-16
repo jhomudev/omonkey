@@ -29,6 +29,7 @@ private:
     QString lastError;
     bool enabled = false;
     bool active = false;
+    bool resumeAllWatcher = false;
     bool releaseEnabled = true;
     int volume = 100;
     Keyboard keyboard;

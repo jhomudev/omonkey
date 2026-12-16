@@ -326,6 +326,41 @@ private slots:
         QCOMPARE(pressed.first().first().toUInt(), unsigned(KEY_A));
         QCOMPARE(released.count(), 0);
     }
+    void packChangeAfterLastKeyboardUnplugged() {
+        QTemporaryDir settings, input;
+        QVERIFY(settings.isValid() && input.isValid());
+        SessionLock session(nullptr, false);
+        session.setState(SessionLock::Locked);
+        auto fake = std::make_unique<SimulatedOutput>();
+        auto *output = fake.get();
+        Engine engine(settings.path(), nullptr, &session, std::move(fake));
+        auto *keyboard = engine.findChild<Keyboard *>();
+        QVERIFY(keyboard);
+        keyboard->inputRoot = input.path();
+        QVERIFY(engine.command({"on"})["enabled"].toBool());
+        session.setState(SessionLock::Unlocked);
+        QFile device(input.filePath("event0"));
+        QVERIFY(device.open(QIODevice::WriteOnly));
+        device.close();
+        QVERIFY(attachSynthetic(*keyboard) >= 0);
+        output->change(true);
+        QTRY_VERIFY(engine.status()["captureActive"].toBool());
+        QVERIFY(device.remove());
+        QTRY_COMPARE(keyboard->count(), 0);
+
+        QVERIFY(engine.command({"select", "cherrymx-blue-abs"})["ok"].toBool());
+        QVERIFY(keyboard->watcher.directories().isEmpty());
+        QCOMPARE(output->sound, QString(":/sounds/cherrymx-blue-abs.wav"));
+        output->change(true);
+        QCoreApplication::sendPostedEvents(&engine, QEvent::MetaCall);
+        QVERIFY(engine.status()["enabled"].toBool());
+        QVERIFY(!engine.status()["captureActive"].toBool());
+        QVERIFY(keyboard->watcher.directories().contains(input.path()));
+        session.setState(SessionLock::Locked);
+        QVERIFY(keyboard->watcher.directories().isEmpty());
+        Engine restored(settings.path(), nullptr, &session);
+        QVERIFY(restored.status()["enabled"].toBool());
+    }
     void asyncAudioWithoutKeyboard() {
         QTemporaryDir settings, input;
         QVERIFY(settings.isValid() && input.isValid());
