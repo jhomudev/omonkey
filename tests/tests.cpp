@@ -8,6 +8,10 @@
 #include <QtTest>
 #include <QtEndian>
 #include <linux/input.h>
+#include <libevdev/libevdev.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+#include <cerrno>
 #include "lockserver.h"
 
 class SimulatedOutput final : public Audio {
@@ -37,6 +41,24 @@ public:
 
 class OmonkeyTests : public QObject {
     Q_OBJECT
+    // The notifier owns an inert descriptor; libevdev is never bound to input.
+    static int attachSynthetic(Keyboard &keyboard) {
+        const int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        if (fd < 0) return -1;
+        auto *device = libevdev_new();
+        if (!device) { ::close(fd); return -1; }
+        keyboard.attachDevice(keyboard.inputRoot + "/event0", fd, device);
+        return fd;
+    }
+    static void supplyPressAndRelease(Keyboard &keyboard, int &reads) {
+        keyboard.readEvent = [&reads](libevdev *, unsigned, input_event *event) {
+            ++reads;
+            event->type = EV_KEY;
+            event->code = KEY_A;
+            event->value = reads == 1;
+            return reads <= 2 ? 0 : -EAGAIN;
+        };
+    }
 private slots:
     void playbackRecovery_data() {
         QTest::addColumn<int>("pause");
@@ -92,6 +114,16 @@ private slots:
             QTRY_VERIFY(keyboard->active);
         }
     }
+    void invalidAudioServerDiagnostic() {
+        const auto saved = qgetenv("PULSE_SERVER");
+        QTemporaryDir socketDir;
+        qputenv("PULSE_SERVER", "unix:" + socketDir.filePath("missing.sock").toUtf8());
+        Audio audio;
+        const bool started = audio.start(":/sounds/cherrymx-blue-abs.wav", QJsonObject{{"30", QJsonArray{0, 2}}});
+        if (saved.isNull()) qunsetenv("PULSE_SERVER"); else qputenv("PULSE_SERVER", saved);
+        QVERIFY(!started);
+        QCOMPARE(audio.error(), QString("Audio output failed: %1. Check PipeWire/PulseAudio and toggle Omonkey off/on.").arg(pa_strerror(PA_ERR_CONNECTIONREFUSED)));
+    }
     void stalePlaybackReadyAndConnectionTimeout() {
         QTemporaryDir temporary;
         SessionLock session(nullptr, false);
@@ -111,7 +143,7 @@ private slots:
         QCOMPARE(output->attempts, 2);
         QTRY_COMPARE_WITH_TIMEOUT(output->attempts, 3, 5000);
         QVERIFY(!keyboard->active);
-        QCOMPARE(engine.status()["error"].toString(), QString("Audio connection timed out. Check PipeWire/PulseAudio."));
+        QCOMPARE(engine.status()["error"].toString(), QString("Audio connection timed out. Check PipeWire and try again."));
         output->change(true);
         QTRY_VERIFY(keyboard->active);
         QVERIFY(engine.command({"off"})["ok"].toBool());
@@ -232,6 +264,67 @@ private slots:
             QCOMPARE(keyboard.count(), 0);
             QCOMPARE(keyboard.error(), waiting);
         }
+    }
+    void queuedDrainIgnoresRetiredDevice_data() {
+        QTest::addColumn<bool>("replace");
+        QTest::newRow("current-continuation") << false;
+        QTest::newRow("retired-continuation") << true;
+    }
+    void queuedDrainIgnoresRetiredDevice() {
+        QFETCH(bool, replace);
+        QTemporaryDir input;
+        QVERIFY(input.isValid());
+        Keyboard keyboard(nullptr, input.path());
+        keyboard.select("by-id/synthetic-event-kbd");
+        QVERIFY(keyboard.start());
+        const int fd = attachSynthetic(keyboard);
+        QVERIFY(fd >= 0);
+        QSignalSpy pressed(&keyboard, &Keyboard::pressed), released(&keyboard, &Keyboard::released);
+        int reads = 0;
+        // Sync completion queues the production continuation for the original id.
+        keyboard.readEvent = [&](libevdev *, unsigned, input_event *) {
+            return ++reads == 1 ? int(LIBEVDEV_READ_STATUS_SYNC) : -EAGAIN;
+        };
+        keyboard.drain(keyboard.devices.front().id);
+        QCOMPARE(reads, 2);
+        if (replace) {
+            keyboard.scan(keyboard.generation); // missing synthetic path retires this identity
+            QCOMPARE(keyboard.count(), 0);
+            QCOMPARE(attachSynthetic(keyboard), fd);
+        }
+        reads = 0;
+        supplyPressAndRelease(keyboard, reads);
+        QCoreApplication::sendPostedEvents(&keyboard, QEvent::MetaCall);
+        if (replace) {
+            QCOMPARE(reads, 0);
+            QCOMPARE(pressed.count(), 0);
+            QCOMPARE(released.count(), 0);
+            keyboard.drain(keyboard.devices.front().id);
+        }
+        QCOMPARE(reads, 3);
+        QCOMPARE(pressed.count(), 1);
+        QCOMPARE(released.count(), 1);
+        QCOMPARE(pressed.first().first().toUInt(), unsigned(KEY_A));
+        QCOMPARE(released.first().first().toUInt(), unsigned(KEY_A));
+    }
+    void stopDuringFirstKeySignal() {
+        QTemporaryDir input;
+        QVERIFY(input.isValid());
+        Keyboard keyboard(nullptr, input.path());
+        keyboard.select("by-id/synthetic-event-kbd");
+        QVERIFY(keyboard.start());
+        QVERIFY(attachSynthetic(keyboard) >= 0);
+        int reads = 0;
+        supplyPressAndRelease(keyboard, reads);
+        QSignalSpy pressed(&keyboard, &Keyboard::pressed), released(&keyboard, &Keyboard::released);
+        connect(&keyboard, &Keyboard::pressed, &keyboard, &Keyboard::stop, Qt::DirectConnection);
+        keyboard.drain(keyboard.devices.front().id);
+        QCoreApplication::sendPostedEvents(&keyboard, QEvent::MetaCall);
+        QCOMPARE(keyboard.count(), 0);
+        QCOMPARE(reads, 1);
+        QCOMPARE(pressed.count(), 1);
+        QCOMPARE(pressed.first().first().toUInt(), unsigned(KEY_A));
+        QCOMPARE(released.count(), 0);
     }
     void keyboardAllWithoutDevicesFailsClosed() {
         QTemporaryDir input;

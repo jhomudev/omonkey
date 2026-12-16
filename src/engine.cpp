@@ -61,7 +61,7 @@ Engine::Engine(QString directory, QObject *parent, SessionLock *monitor,
     connectionTimeout.setSingleShot(true);
     connect(&connectionTimeout, &QTimer::timeout, this, [this] {
         if (canCapture() && audio->active() && !audio->ready())
-            retryOutput(audio->outputFailed() ? audio->error() : "Audio connection timed out. Check PipeWire/PulseAudio.");
+            retryOutput(audio->outputFailed() ? audio->error() : "Audio connection timed out. Check PipeWire and try again.");
     });
     if (restoreEnabled) setEnabled(true);
 }

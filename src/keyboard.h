@@ -6,8 +6,10 @@
 #include <QJsonArray>
 #include <vector>
 #include <bitset>
+#include <functional>
 
 struct libevdev;
+struct input_event;
 class QSocketNotifier;
 
 class Keyboard final : public QObject {
@@ -46,6 +48,8 @@ private:
     };
     void scan(quint64 generation);
     void queueScan();
+    void attachDevice(const QString &path, int fd, libevdev *evdev);
+    std::function<int(libevdev *, unsigned, input_event *)> readEvent;
     static void closeDevice(Device &device);
     Device *activeDevice(quint64 id);
     void drain(quint64 id);
