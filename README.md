@@ -9,11 +9,15 @@ feedback on or off. A native QML bar panel controls a small C++ daemon.
 
 ### Binary bundle (Arch Linux / Omarchy, x86_64)
 
-The [0.2.0 release](https://github.com/jhomudev/omonkey/releases/tag/v0.2.0)
+The [0.3.0 release](https://github.com/jhomudev/omonkey/releases/tag/v0.3.0)
 includes a tarball and its SHA-256 checksum. Tagged builds and manual runs of
-**Build binary bundle** in GitHub Actions also produce an
+**Checks and binary bundle** in GitHub Actions also produce an
 `omonkey-linux-x86_64` workflow artifact. These are dynamically linked Arch
 builds, not portable binaries for other distributions.
+
+**Upgrading from 0.2.0?** If `.omonkey-install` is empty, follow the
+[legacy migration instructions](docs/install-ownership.md) before installing.
+Do not create or edit the marker by hand.
 
 Download both files from a trusted build, then:
 
@@ -288,7 +292,8 @@ If the audio server disconnects, Omonkey closes keyboard capture. While feedback
 is enabled and the session is unlocked, it retries automatically, waiting up to
 eight seconds between attempts. Capture resumes only after playback is ready;
 there is no need to restart the service.
-Use `./bin/install` after source changes to update the installed copy.
+For a managed installation, run `./bin/install` after source changes. For an
+empty ownership marker, follow the [legacy migration](docs/install-ownership.md) first.
 Tests exercise lock/unlock/start-locked/disconnect events against a real
 Wayland protocol fixture, without locking the user's screen.
 

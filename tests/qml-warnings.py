@@ -23,7 +23,7 @@ library = Path("Library.qml").read_text()
 manifest = json.loads(Path("manifest.json").read_text())
 
 assert manifest["id"] == "local.omonkey"
-assert manifest["version"] == "0.2.0"
+assert manifest["version"] == "0.3.0"
 
 # The daemon snapshot used to be `property var state`, shadowing
 # QQuickItem.state; every reference must use the renamed property.
