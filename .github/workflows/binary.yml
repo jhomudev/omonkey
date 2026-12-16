@@ -19,7 +19,15 @@ jobs:
         run: ./bin/test
       - name: Build and package
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        run: bash bin/package
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: ${{ github.workspace }}
+        shell: bash
+        run: |
+          bash bin/package
+          tar -xOzf dist/omonkey-*-linux-x86_64.tar.gz --wildcards '*/BUILD-INFO.txt' |
+            grep -Fx "Source: $GITHUB_SHA"
       - name: Verify bundle
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         run: python3 tests/package.py
