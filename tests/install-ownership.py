@@ -68,7 +68,7 @@ esac
 
     def invoke(self, script, *args):
         return subprocess.run(["bash", str(self.source / "bin" / script), *args], env=self.env,
-                              capture_output=True, text=True, timeout=10)
+                              cwd=self.home, capture_output=True, text=True, timeout=10)
 
     def expect(self, result, code, stdout, stderr):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (code, stdout, stderr))
@@ -85,6 +85,28 @@ esac
         self.expect(self.invoke("install", *args), 0, INSTALLED,
                     f"Omonkey: bindings file not found: {self.bindings}\n"
                     "Warning: Omonkey was installed, but its optional shortcut was not installed.\n")
+
+    def test_help_and_invalid_uninstall_leave_installation_intact(self):
+        self.install("--prebuilt")
+        before = self.snapshot(), self.calls()
+        self.expect(self.invoke("install", "--help"), 0, "Usage: ./bin/install [--prebuilt]\n"
+                    "Install or update Omonkey. Use --prebuilt only with a release bundle.\n", "")
+        self.expect(self.invoke("uninstall", "--help"), 0, "Usage: ./bin/uninstall\n"
+                    "Remove Omonkey without deleting preferences or downloaded sounds.\n", "")
+        self.expect(self.invoke("uninstall", "--invalid"), 1, "", "Usage: ./bin/uninstall\n")
+        self.assertEqual((self.snapshot(), self.calls()), before)
+
+    def test_hidden_checkout_from_home(self):
+        checkout = self.home / ".local/share/omonkey-setup/source"
+        checkout.parent.mkdir(parents=True)
+        self.source.rename(checkout)
+        self.source = checkout
+        prefs = self.put(self.home / ".local/share/omonkey/preferences.json", "keep")
+        self.install()
+        self.install()
+        self.expect(self.invoke("uninstall"), 0, REMOVED, "")
+        self.assertEqual(prefs.read_text(), "keep")
+        self.assertFalse(list(self.home.glob("omonkey*")))
 
     def test_options_and_clean_upgrade(self):
         self.expect(self.invoke("install", "--invalid"), 1, "", "Usage: ./bin/install [--prebuilt]\n")
