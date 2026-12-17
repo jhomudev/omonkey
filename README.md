@@ -1,9 +1,20 @@
 # Omonkey
 
-![Omonkey's sound picker inside the Omarchy bar](preview.png)
-
 Keyboard sounds for Omarchy: choose a sound, download another, and switch
 feedback on or off. A native QML bar panel controls a small C++ daemon.
+
+| Playback | Sound packs | Sound settings |
+| :---: | :---: | :---: |
+| ![Playback controls and current sound](preview.png) | ![Search and preview sound packs](docs/screenshots/sound-packs.png) | ![Keyboard selection and audio diagnostics](docs/screenshots/sound-settings.png) |
+
+<details>
+<summary>Favorites and imported packs</summary>
+
+| Favorites | Manage an imported pack |
+| :---: | :---: |
+| ![Filter the library to favorite packs](docs/screenshots/favorites.png) | ![Rename or remove an imported pack](docs/screenshots/manage-pack.png) |
+
+</details>
 
 ## Manual setup
 
