@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $# -eq 1 && "$1" == "--help" ]]; then
+  echo "Usage: ./bin/uninstall"
+  echo "Remove Omonkey without deleting preferences or downloaded sounds."
+  exit 0
+fi
+if (( $# )); then
+  echo "Usage: ./bin/uninstall" >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 # shellcheck source=bin/install
 source bin/install

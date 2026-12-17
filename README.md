@@ -1,62 +1,97 @@
 # Omonkey
 
-![Omonkey's sound picker inside the Omarchy bar](preview.png)
-
 Keyboard sounds for Omarchy: choose a sound, download another, and switch
 feedback on or off. A native QML bar panel controls a small C++ daemon.
 
-## Install
+| Playback | Sound packs | Sound settings |
+| :---: | :---: | :---: |
+| ![Playback controls and current sound](preview.png) | ![Search and preview sound packs](docs/screenshots/sound-packs.png) | ![Keyboard selection and audio diagnostics](docs/screenshots/sound-settings.png) |
 
-### Binary bundle (Arch Linux / Omarchy, x86_64)
+<details>
+<summary>Favorites and imported packs</summary>
 
-The [0.3.0 release](https://github.com/jhomudev/omonkey/releases/tag/v0.3.0)
-includes a tarball and its SHA-256 checksum. Tagged builds and manual runs of
-**Checks and binary bundle** in GitHub Actions also produce an
-`omonkey-linux-x86_64` workflow artifact. These are dynamically linked Arch
-builds, not portable binaries for other distributions.
+| Favorites | Manage an imported pack |
+| :---: | :---: |
+| ![Filter the library to favorite packs](docs/screenshots/favorites.png) | ![Rename or remove an imported pack](docs/screenshots/manage-pack.png) |
 
-**Upgrading from 0.2.0?** If `.omonkey-install` is empty, follow the
-[legacy migration instructions](docs/install-ownership.md) before installing.
-Do not create or edit the marker by hand.
+</details>
 
-Download both files from a trusted build, then:
+## Manual setup
 
-```sh
-sha256sum -c omonkey-<version>-linux-x86_64.tar.gz.sha256 &&
-tar -xzf omonkey-<version>-linux-x86_64.tar.gz &&
-cd omonkey-<version>-linux-x86_64 &&
-./bin/install --prebuilt
-```
+Use the installer, not `omarchy plugin add`: the widget needs a native sound
+engine and a user service. Run these commands as your normal user in an
+unlocked Omarchy session. You need working PipeWire-Pulse or PulseAudio and
+read access to your keyboard devices.
 
-Use the actual version in place of `<version>`. Runtime dependencies are
-`qt6-base`, `libevdev`, `libpulse`, `wayland`, and `python`; importing packs also
-requires `ffmpeg`. Omarchy and keyboard permissions are still required.
-Checksums detect corruption, not a compromised download source.
-The installer checks that the executable runs before changing the installation.
-Review `BUILD-INFO.txt` for the build environment and linked libraries.
+### Install from GitHub
 
-### Build from source
-
-Requires Omarchy's Quickshell plugin API, a working PipeWire-Pulse or PulseAudio
-server, and readable keyboard input devices. Current automated checks and bar
-rendering were verified on **4.6.1-1 / Qt 6.12.1**; the initial release was tested
-on **4.5.0-3**. Popup interaction and RTL coverage remain limited; see
-[QML validation and its limits](docs/QML-WARNINGS.md).
-
-Build dependencies: `base-devel`, `qt6-base`, `libevdev`, `libpulse`, `wayland`,
-`python`, and `ffmpeg`. Tests additionally require `nodejs`.
-Building and installing need no network access: the original recordings are vendored.
-
-**Manual setup required:** Omarchy's standard plugin-add command installs only
-the plugin source; it does not build the daemon or install its user service.
-Clone this repository outside `~/.config/omarchy/plugins/` and use the installer:
+Requires `git`, `base-devel`, `qt6-base`, `libevdev`, `libpulse`, `wayland`
+and `python`. Install `ffmpeg` to import sound packs.
 
 ```sh
-git clone https://github.com/jhomudev/omonkey.git
-cd omonkey
-./bin/test
-./bin/install
+dir="$HOME/.local/share/omonkey-setup/source"
+git clone https://github.com/jhomudev/omonkey.git "$dir" &&
+"$dir/bin/install"
 ```
+
+Keep this hidden checkout for updates and removal. If you already have a
+checkout, use its path instead. Do not delete an existing `~/omonkey`:
+it may contain your own changes.
+
+### Update
+
+No need to uninstall first. For 0.2.0 with an empty `.omonkey-install`,
+follow the [migration guide](docs/install-ownership.md) first. Never edit
+the ownership marker by hand.
+
+```sh
+dir="$HOME/.local/share/omonkey-setup/source"
+git -C "$dir" pull --ff-only &&
+"$dir/bin/install"
+```
+
+### Uninstall
+
+```sh
+"$HOME/.local/share/omonkey-setup/source/bin/uninstall"
+```
+
+This removes the managed plugin, binary and service. Your preferences,
+downloaded sounds and setup files stay on disk.
+
+### Alternative: prebuilt bundle (Arch Linux / Omarchy x86_64)
+
+No compiler needed. The runtime dependencies above still apply. Download
+both the archive and its matching checksum from the
+[0.3.0 release](https://github.com/jhomudev/omonkey/releases/tag/v0.3.0).
+Open a terminal in the download folder and run:
+
+```sh
+name=omonkey-0.3.0-linux-x86_64
+dir="$HOME/.local/share/omonkey-setup/releases"
+sha256sum -c "$name.tar.gz.sha256" &&
+mkdir -p "$dir" &&
+mkdir "$dir/$name" &&
+tar -xzf "$name.tar.gz" -C "$dir/$name" --strip-components=1 &&
+"$dir/$name/bin/install" --prebuilt
+```
+
+To update, repeat with the new release files and version in `name`.
+Extraction stops if the version folder already exists. To uninstall, use
+the version you installed:
+
+```sh
+"$HOME/.local/share/omonkey-setup/releases/omonkey-0.3.0-linux-x86_64/bin/uninstall"
+```
+
+Checksums detect corruption, not a compromised source. See `BUILD-INFO.txt`
+for linked libraries. These builds are not portable to other distributions.
+
+### Development
+
+Run `./bin/test` from the checkout (also requires `nodejs`). Recordings are
+vendored; building works offline. For tested versions and limitations see
+[QML validation](docs/QML-WARNINGS.md).
 
 Maintainers can run `./bin/package` to build an offline installation bundle in
 `dist/`, then `python3 tests/package.py` to verify it. Packaging never installs,
@@ -297,15 +332,6 @@ empty ownership marker, follow the [legacy migration](docs/install-ownership.md)
 Tests exercise lock/unlock/start-locked/disconnect events against a real
 Wayland protocol fixture, without locking the user's screen.
 
-## Remove
-
-```sh
-./bin/uninstall
-```
-
-This removes the plugin, binary, and service, while preserving downloaded
-sounds and preferences. Third-party audio attribution and license:
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

@@ -23,6 +23,7 @@ mkdir -p build/portal
 )
 dbus-run-session -- ./build/portal/omonkey-portal-status
 python3 tests/shortcut.py
+python3 tests/install-ownership.py
 python3 tests/qml-warnings.py
 if command -v omarchy >/dev/null; then
   omarchy plugin validate .
